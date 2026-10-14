@@ -35,7 +35,9 @@ public struct Frontmatter: Sendable {
 public enum FrontmatterParser {
     /// Splits a raw markdown file into (frontmatter, body). If no
     /// frontmatter block is present, returns (.empty, the whole text).
-    public static func split(_ text: String) -> (Frontmatter, body: String) {
+    public static func split(_ original: String) -> (Frontmatter, body: String) {
+        // "---\r" is not "---": a CRLF file would have had no frontmatter.
+        let text = TextCleaning.normalizeLineEndings(original)
         guard text.hasPrefix("---") else { return (.empty, text) }
         // Find the closing "---" on its own line after the opening one.
         let lines = text.components(separatedBy: "\n")

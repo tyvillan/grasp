@@ -60,9 +60,19 @@ public enum TextCleaning {
         return (date, cleaned)
     }
 
+    /// Windows (CRLF) and old Mac (CR) line endings become "\n". Everything
+    /// downstream splits on "\n" and trims only spaces, so a "\r" left at the
+    /// end of a line kept `PairParser` from matching a single bullet: a note
+    /// saved by Notepad imported with no cards.
+    public static func normalizeLineEndings(_ text: String) -> String {
+        guard text.contains("\r") else { return text }
+        return text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+    }
+
     /// Full cleanup pipeline in the required order.
     public static func clean(_ raw: String) -> String {
-        var t = stripBase64Images(raw)
+        var t = stripBase64Images(normalizeLineEndings(raw))
         t = stripUndefinedArtifacts(t)
         t = t.replacingOccurrences(of: "\u{2013}", with: "-")  // en dash
              .replacingOccurrences(of: "\u{2014}", with: "-")  // em dash
