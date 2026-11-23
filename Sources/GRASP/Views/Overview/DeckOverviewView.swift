@@ -80,9 +80,12 @@ struct DeckOverviewView: View {
             // Staleness isn't a pinned banner any more: the card list's
             // status strip counts it, More rewrites it, and each changed
             // note's header carries an "Out of date" chip.
+            // Fills what's left under the strip, so a short empty state sits
+            // in the middle of that space, not the whole group in the middle of the pane.
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task(id: scope) {
             scopeGeneration += 1
             load()
@@ -215,6 +218,14 @@ struct DeckOverviewView: View {
                      + "model on this Mac, or Google Gemini in the cloud. None is set up right "
                      + "now. Settings → AI has the setup, and everything else in GRASP works "
                      + "without it.")
+            }
+        } else if isWriting {
+            // The strip above says which note and how far along; this says what to expect.
+            ContentUnavailableView {
+                Label("Writing your overview", systemImage: "text.book.closed")
+            } description: {
+                Text("Each note's overview appears here as soon as it's written. "
+                     + "You can keep using GRASP while it works.")
             }
         } else if writable.isEmpty, let overview, !overview.missing.isEmpty {
             ContentUnavailableView {
