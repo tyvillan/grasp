@@ -31,20 +31,25 @@ struct DeckOverviewView: View {
     private var activity: AIActivity? { store.aiJob(jobKey)?.activity }
     private var isWriting: Bool { activity != nil }
     private var courseId: String? { store.courseId(of: scope) }
-    @State private var showingConfirmation = false
-    @State private var pendingTargets: [String] = []
+    /// The "write these overviews?" sheet, and everything it shows, as one
+    /// value: a sheet opened by a flag plus separate state can come up with
+    /// the state from before the click (it once said "0 notes" over a deck
+    /// with two).
+    @State private var confirmation: OverviewRun?
+    private struct OverviewRun: Identifiable {
+        let id = UUID()
+        let materialIds: [String]
+        let mentionsMath: Bool
+        let generator: OverviewOrigin?
+        let cloudModel: String?
+        let quotaWarning: String?
+    }
     /// Set when a run ends with notes it couldn't write. Every AI action in
     /// this app fails soft by design, and a note that silently didn't
     /// appear looks exactly like one that was never attempted -- a run once
     /// skipped two lectures in the middle of a course with nothing on
     /// screen to say so.
     @State private var failure: Failure?
-    @State private var hasMathInScope = false
-    /// Which model is about to write these, so the sheet can say so. Apple's
-    /// on-device model is a real fallback, not an equal one.
-    @State private var generatorOrigin: OverviewOrigin?
-    @State private var cloudModel: String?
-    @State private var quotaWarning: String?
     /// The same guard, for the same reason, as `DeckDetailView`'s: `scope`
     /// is a `let`, so a `Task` started from the write button holds whichever
     /// deck was open when it was pressed, while this counter read back after
@@ -96,18 +101,18 @@ struct DeckOverviewView: View {
             }
             if !ids.isEmpty { prepare(ids) }
         }
-        .sheet(isPresented: $showingConfirmation) {
+        .sheet(item: $confirmation) { run in
             WriteOverviewsSheet(
-                noteCount: pendingTargets.count,
-                mentionsMath: hasMathInScope,
-                generator: generatorOrigin,
-                cloudModel: cloudModel,
-                quotaWarning: quotaWarning,
+                noteCount: run.materialIds.count,
+                mentionsMath: run.mentionsMath,
+                generator: run.generator,
+                cloudModel: run.cloudModel,
+                quotaWarning: run.quotaWarning,
                 onConfirm: {
-                    showingConfirmation = false
-                    write(pendingTargets)
+                    confirmation = nil
+                    write(run.materialIds)
                 },
-                onCancel: { showingConfirmation = false }
+                onCancel: { confirmation = nil }
             )
         }
     }
@@ -379,18 +384,19 @@ struct DeckOverviewView: View {
     }
 
     private func prepare(_ materialIds: [String]) {
-        pendingTargets = materialIds
-        hasMathInScope = (try? store.overviewMaterials(inDecks: deckIds))?
+        guard !materialIds.isEmpty else { return }
+        let mentionsMath = (try? store.overviewMaterials(inDecks: deckIds))?
             .contains { (try? store.noteText(forMaterial: $0.id))??.hasMath == true } ?? false
         Task {
             let generator = await CardGenerators.select()
             let origin = OverviewOrigin.of(generator)
-            generatorOrigin = origin?.origin
-            cloudModel = origin?.origin == .cloud ? origin?.model : nil
-            quotaWarning = AIQuotaEstimate.warning(
-                needed: AIQuotaEstimate.overviewRequests(notes: materialIds.count), mode: AIPreferences.mode
-            )
-            showingConfirmation = true
+            confirmation = OverviewRun(
+                materialIds: materialIds,
+                mentionsMath: mentionsMath,
+                generator: origin?.origin,
+                cloudModel: origin?.origin == .cloud ? origin?.model : nil,
+                quotaWarning: AIQuotaEstimate.warning(
+                    needed: AIQuotaEstimate.overviewRequests(notes: materialIds.count), mode: AIPreferences.mode))
         }
     }
 
