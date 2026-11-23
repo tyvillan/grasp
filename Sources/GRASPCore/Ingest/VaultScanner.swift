@@ -766,6 +766,14 @@ public actor VaultScanner {
             summary.studyGuidesImported += 1
         }
 
+        // A note added straight to a deck belongs to it even if it yields no
+        // cards, so the deck's overview counts it.
+        if let forced = forcedDeckId, !isGuide, let target = try Deck.fetchOne(db, key: forced),
+           target.courseId == courseId, target.deletedAt == nil {
+            try db.execute(sql: "INSERT OR IGNORE INTO deckMaterial (deckId, materialId, addedAt) VALUES (?, ?, ?)",
+                           arguments: [target.id, material.id, Date()])
+        }
+
         if material.isStudyWorthy {
             let noteHadCards = try Card.filter(Column("materialId") == material.id).fetchCount(db) > 0
             let chosenDeck: Deck?

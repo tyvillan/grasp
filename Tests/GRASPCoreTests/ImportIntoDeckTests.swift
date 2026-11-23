@@ -91,3 +91,74 @@ struct ImportIntoDeckTests {
         #expect(try await deckName(ofCardFronted: "Sunk cost", db: db) == "General")
     }
 }
+
+@Suite("Notes added to a deck count for its overview")
+struct DeckMaterialOverviewTests {
+    private let prose = """
+    The lecture opened with a long discussion of how people respond to incentives in everyday life,
+    walking through several stories without giving any definitions that a card could be made from,
+    and closing with questions for the next class about choices, trade-offs and what gets given up.
+    """
+
+    private func file(_ name: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("grasp-deck-material-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(name)
+        try prose.write(to: url, atomically: false, encoding: .utf8)
+        return url
+    }
+
+    private func setup() async throws -> (GRASPDatabase, courseId: String, deckId: String) {
+        let db = try GRASPDatabase.inMemory()
+        let ids: (String, String) = try await db.queue.write { conn in
+            let course = Course(semesterId: nil, name: "Micro")
+            try course.insert(conn)
+            let deck = Deck(courseId: course.id, name: "Lesson 1")
+            try deck.insert(conn)
+            return (course.id, deck.id)
+        }
+        return (db, ids.0, ids.1)
+    }
+
+    @Test("a note added to a deck that gave no cards is still one of the deck's notes")
+    func linkedNote() async throws {
+        let (db, courseId, deckId) = try await setup()
+        _ = try await VaultScanner(database: db).importPaths([try file("Lecture.md")], intoCourse: courseId, intoDeck: deckId)
+        let cards = try await db.queue.read { try Card.fetchCount($0) }
+        #expect(cards == 0)
+        let materials = try await db.queue.read { try OverviewQueries.materials(forDecks: [deckId], db: $0) }
+        #expect(materials.count == 1)
+    }
+
+    @Test("the same note added to the course, not to the deck, is not")
+    func notLinked() async throws {
+        let (db, courseId, deckId) = try await setup()
+        _ = try await VaultScanner(database: db).importPaths([try file("Lecture.md")], intoCourse: courseId)
+        let materials = try await db.queue.read { try OverviewQueries.materials(forDecks: [deckId], db: $0) }
+        #expect(materials.isEmpty)
+    }
+}
+
+@Suite("Overview badge counts notes added by hand")
+struct DeckMaterialStatusTests {
+    @Test("the deck's overview status counts a note that gave no cards")
+    func statusCounts() async throws {
+        let db = try GRASPDatabase.inMemory()
+        let deckId: String = try await db.queue.write { conn in
+            let course = Course(semesterId: nil, name: "Micro")
+            try course.insert(conn)
+            let deck = Deck(courseId: course.id, name: "Lesson 1")
+            try deck.insert(conn)
+            let material = Material(courseId: course.id, relativePath: "/v/a.md", kind: .markdown,
+                                    contentHash: "h", title: "Note")
+            try material.insert(conn)
+            try conn.execute(sql: "INSERT INTO deckMaterial (deckId, materialId, addedAt) VALUES (?, ?, ?)",
+                             arguments: [deck.id, material.id, Date()])
+            return deck.id
+        }
+        let status = try await db.queue.read { try OverviewQueries.statusByDeck(db: $0) }
+        #expect(status[deckId]?.materialCount == 1)
+        #expect(status[deckId]?.overviewCount == 0)
+    }
+}

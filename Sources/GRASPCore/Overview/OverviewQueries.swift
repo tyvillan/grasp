@@ -47,12 +47,15 @@ public enum OverviewQueries {
         let placeholders = databaseQuestionMarks(count: deckIds.count)
         let fetched = try Material.fetchAll(db, sql: """
             SELECT DISTINCT material.*
-            FROM deckCard
-            JOIN card ON card.id = deckCard.cardId AND card.deletedAt IS NULL
-            JOIN material ON material.id = card.materialId AND material.deletedAt IS NULL
-            WHERE deckCard.deckId IN (\(placeholders))
+            FROM material
+            WHERE material.deletedAt IS NULL
+              AND (material.id IN (SELECT card.materialId FROM deckCard
+                                   JOIN card ON card.id = deckCard.cardId AND card.deletedAt IS NULL
+                                   WHERE deckCard.deckId IN (\(placeholders)) AND card.materialId IS NOT NULL)
+                   -- A note added to the deck by hand counts even if it gave no cards.
+                   OR material.id IN (SELECT materialId FROM deckMaterial WHERE deckId IN (\(placeholders))))
             ORDER BY material.noteDate IS NULL, material.noteDate
-            """, arguments: StatementArguments(deckIds))
+            """, arguments: StatementArguments(deckIds + deckIds))
         return fetched.enumerated().sorted { lhs, rhs in
             let (a, b) = (lhs.element, rhs.element)
             if a.noteDate != b.noteDate {
@@ -76,17 +79,25 @@ public enum OverviewQueries {
     /// badge and the banner will disagree on screen.
     public static func statusByDeck(db: Database) throws -> [String: DeckOverviewStatus] {
         let rows = try Row.fetchAll(db, sql: """
-            SELECT deckCard.deckId AS deckId,
+            WITH pairs AS (
+                SELECT deckCard.deckId AS deckId, card.materialId AS materialId
+                FROM deckCard
+                JOIN card ON card.id = deckCard.cardId AND card.deletedAt IS NULL
+                WHERE card.materialId IS NOT NULL
+                UNION
+                -- A note added to the deck by hand counts even if it gave no cards.
+                SELECT deckId, materialId FROM deckMaterial
+            )
+            SELECT pairs.deckId AS deckId,
                    COUNT(DISTINCT material.id) AS materialCount,
                    COUNT(DISTINCT noteOverview.materialId) AS overviewCount,
                    COUNT(DISTINCT CASE
                        WHEN noteOverview.sourceContentHash IS NOT material.contentHash
                        THEN noteOverview.materialId END) AS staleCount
-            FROM deckCard
-            JOIN card ON card.id = deckCard.cardId AND card.deletedAt IS NULL
-            JOIN material ON material.id = card.materialId AND material.deletedAt IS NULL
+            FROM pairs
+            JOIN material ON material.id = pairs.materialId AND material.deletedAt IS NULL
             LEFT JOIN noteOverview ON noteOverview.materialId = material.id
-            GROUP BY deckCard.deckId
+            GROUP BY pairs.deckId
             """)
         return rows.reduce(into: [:]) { result, row in
             guard let deckId: String = row["deckId"] else { return }

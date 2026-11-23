@@ -550,6 +550,20 @@ enum Schema {
             try SyncSchema.installTriggers(db)
         }
 
+        // A note the student added to a deck by hand, even when it gave no
+        // cards, so the deck's overview still counts it. Kept on this device
+        // only (it is not in `SyncSchema`), like which course folder a
+        // vault import came from.
+        migrator.registerMigration("v21_deck_material") { db in
+            try db.create(table: "deckMaterial") { t in
+                t.column("deckId", .text).notNull().references("deck", onDelete: .cascade)
+                t.column("materialId", .text).notNull().references("material", onDelete: .cascade)
+                t.column("addedAt", .datetime).notNull()
+                t.primaryKey(["deckId", "materialId"])
+            }
+            try db.create(index: "ix_deckmaterial_material", on: "deckMaterial", columns: ["materialId"])
+        }
+
         return migrator
     }
 
