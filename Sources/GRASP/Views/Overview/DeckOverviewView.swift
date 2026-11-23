@@ -179,6 +179,10 @@ struct DeckOverviewView: View {
         VStack(alignment: .leading, spacing: 0) {
             creditLine(overview)
                 .padding(.bottom, 12)
+            if !overview.writable.isEmpty {
+                missingStrip(overview)
+                    .padding(.bottom, overview.staleEntries.isEmpty ? 28 : 10)
+            }
             if !overview.staleEntries.isEmpty {
                 staleStrip(overview)
                     .padding(.bottom, 28)
@@ -352,6 +356,44 @@ struct DeckOverviewView: View {
 
     /// The Overview's status strip -- at the top of the lessons, scrolling
     /// with them, not pinned -- with its one action.
+    /// Notes behind this deck with no overview yet -- after a run that was
+    /// stopped or interrupted, or a note added later. One click writes them.
+    private func missingStrip(_ overview: DeckOverview) -> some View {
+        let missing = overview.writable
+        let names = missing.prefix(2).map(\.title).joined(separator: ", ")
+        let more = missing.count > 2 ? " and \(missing.count - 2) more" : ""
+        return HStack(spacing: 10) {
+            Image(systemName: "text.badge.plus")
+                .font(.graspUI(size: 12))
+                .foregroundStyle(GRASPColor.textTertiary)
+            Text(missing.count == 1
+                 ? "1 note has no overview yet: \(names)"
+                 : "\(missing.count) notes have no overview yet: \(names)\(more)")
+                .graspType(.body)
+                .foregroundStyle(GRASPColor.textSecondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button {
+                prepare(missing.map(\.materialId))
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: AIGlyph.symbol)
+                        .font(.graspUI(size: 11, weight: .semibold))
+                        .foregroundStyle(GRASPColor.accent)
+                    Text(missing.count == 1 ? "Write it" : "Write them")
+                }
+            }
+            .buttonStyle(GRASPQuietButton())
+            .disabled(isWriting || !isGeneratorAvailable)
+            .help("Write overviews for just the notes that don't have one")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(GRASPColor.surface, in: RoundedRectangle(cornerRadius: GRASPRadius.inner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: GRASPRadius.inner, style: .continuous).strokeBorder(GRASPColor.hairline))
+    }
+
     private func staleStrip(_ overview: DeckOverview) -> some View {
         let stale = overview.staleEntries
         return HStack(spacing: 10) {
