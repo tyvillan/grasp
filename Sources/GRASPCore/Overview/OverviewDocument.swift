@@ -68,6 +68,9 @@ public struct OverviewSection: Codable, Sendable, Equatable {
     /// Key terms introduced in this section, shown right beside it.
     public var terms: [OverviewDefinition]
     public var figure: OverviewFigure?
+    /// An economics graph drawn from the note's numbers (see `OverviewChart`).
+    /// Optional, and a key older apps skip, so lessons stay readable everywhere.
+    public var chart: OverviewChart?
     /// A procedure the note works through, shown as numbered steps instead
     /// of narrated in a paragraph. Optional (and absent from bodies written
     /// before it existed), so older lessons still decode.
@@ -76,7 +79,8 @@ public struct OverviewSection: Codable, Sendable, Equatable {
 
     public init(heading: String, paragraphs: [String], terms: [OverviewDefinition] = [],
                 figure: OverviewFigure? = nil, example: OverviewWorkedExample? = nil,
-                check: OverviewCheck? = nil) {
+                check: OverviewCheck? = nil, chart: OverviewChart? = nil) {
+        self.chart = chart
         self.heading = heading
         self.paragraphs = paragraphs
         self.terms = terms

@@ -129,6 +129,7 @@ public enum OverviewReview {
         document.sections = document.sections.map { section in
             var section = section
             if let figure = section.figure, !figureFits(figure, in: section) { section.figure = nil }
+            section.example = section.example.map(withoutEchoes)
             return section
         }
         document.takeaways = withoutNearDuplicates(document.takeaways)
@@ -183,6 +184,51 @@ public enum OverviewReview {
             return lower.range(of: #"row|echelon|pivot|elimina|reduc|augmented|free variable|basic variable"#,
                                options: .regularExpression) != nil
         }
+    }
+
+    /// A worked example's steps without the parts that only repeat it:
+    /// - a flow picture whose boxes say what the step already says ("If →
+    ///   Then → Test" beside steps labelled If, Then and Test), or the same
+    ///   flow on every step with the highlight moving one box a step, which
+    ///   is the step list drawn again;
+    /// - a result that is the step's own label ("if", "then").
+    /// Measured on a real economics lesson, where every step carried one.
+    static func withoutEchoes(_ example: OverviewWorkedExample) -> OverviewWorkedExample {
+        var example = example
+        let flows = example.steps.map { $0.visual?.kind == .flow ? $0.visual?.nodes : nil }
+        let sameFlowEveryStep = example.steps.count >= 2 && flows.allSatisfy { $0 != nil && $0 == flows[0] }
+            && example.steps.enumerated().allSatisfy { $0.element.visual?.highlight == $0.offset }
+        example.steps = example.steps.map { step in
+            var step = step
+            if let visual = step.visual, visual.kind == .flow {
+                let nodes = visual.nodes ?? []
+                let own = words([step.action, step.result ?? "", step.why ?? "", step.label ?? ""].joined(separator: " "))
+                let nodeWords = words(nodes.joined(separator: " "))
+                let echoed = !nodeWords.isEmpty
+                    && Double(nodeWords.filter { own.contains($0) }.count) / Double(nodeWords.count) >= 0.7
+                if sameFlowEveryStep || echoed || nodes.count < 2 { step.visual = nil }
+            }
+            if let result = step.result?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                let same = result.lowercased() == step.label?.lowercased().trimmingCharacters(in: .whitespaces)
+                let bare = result.split(separator: " ").count <= 1 && result.rangeOfCharacter(from: .decimalDigits) == nil
+                if result.isEmpty || same || bare { step.result = nil }
+            }
+            return step
+        }
+        return example
+    }
+
+    /// Lowercased words of four letters or more, a light stem on each.
+    private static func words(_ text: String) -> Set<String> {
+        Set(text.lowercased().components(separatedBy: CharacterSet.letters.inverted)
+            .filter { $0.count >= 4 }
+            .map { word -> String in
+                var w = word
+                for suffix in ["ing", "ed", "es", "s"] where w.hasSuffix(suffix) && w.count - suffix.count >= 4 {
+                    w.removeLast(suffix.count); break
+                }
+                return w
+            })
     }
 
     /// Takeaways that are near-copies of an earlier one, dropped.

@@ -400,6 +400,18 @@ public struct OllamaGenerator: CardGenerator {
         return Self.parseFiguresResponse(content, sectionCount: sectionHeadings.count)
     }
 
+    public func generateCharts(
+        noteTitle: String, courseName: String, noteContext: String, sectionHeadings: [String]
+    ) async -> [GeneratedChart] {
+        guard !noteContext.isEmpty, !sectionHeadings.isEmpty else { return [] }
+        let prompt = Self.chartsPrompt(
+            noteTitle: noteTitle, courseName: courseName,
+            noteContext: noteContext, sectionHeadings: sectionHeadings
+        )
+        guard let content = try? await chat(prompt: prompt, maxTokens: 900) else { return [] }
+        return Self.parseChartsResponse(content, sectionCount: sectionHeadings.count)
+    }
+
     // MARK: - HTTP
 
     private struct RefinedPairDTO: Decodable {
@@ -814,6 +826,79 @@ public struct OllamaGenerator: CardGenerator {
             )
             guard let valid = OverviewFigures.validate(figure) else { continue }
             result.append(GeneratedFigure(sectionIndex: sectionNumber - 1, figure: valid))
+        }
+        return result
+    }
+
+    private struct ChartsDTO: Decodable {
+        let charts: [ChartDTO]?
+
+        struct ChartDTO: Decodable {
+            let section: LenientNumber?
+            let kind: String?
+            let caption: String?
+            let quantityLabel: String?
+            let priceLabel: String?
+            let demand: [[LenientNumber]]?
+            let supply: [[LenientNumber]]?
+            let demandBefore: [[LenientNumber]]?
+            let supplyBefore: [[LenientNumber]]?
+            let ceiling: LenientNumber?
+            let floor: LenientNumber?
+            let tax: LenientNumber?
+            let marginalCost: LenientNumber?
+            let showSurplus: Bool?
+            let xGood: String?
+            let yGood: String?
+            let frontiers: [FrontierDTO]?
+        }
+
+        struct FrontierDTO: Decodable {
+            let name: String?
+            let maxX: LenientNumber?
+            let maxY: LenientNumber?
+        }
+    }
+
+    /// Salvage, decode and validate a charts response: a chart that can't be
+    /// drawn, or that points at a section that isn't there, is dropped.
+    static func parseChartsResponse(_ raw: String, sectionCount: Int) -> [GeneratedChart] {
+        guard let data = salvageJSON(raw).data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(ChartsDTO.self, from: data)
+        else { return [] }
+        func points(_ raw: [[LenientNumber]]?) -> [[Double]]? {
+            raw.map { $0.map { $0.compactMap(\.value) } }
+        }
+        var result: [GeneratedChart] = []
+        var usedSections: Set<Int> = []
+        for entry in decoded.charts ?? [] {
+            guard result.count < 3, let kind = entry.kind,
+                  let sectionNumber = entry.section?.value.flatMap(Self.wholeNumber),
+                  (1...sectionCount).contains(sectionNumber),
+                  usedSections.insert(sectionNumber).inserted
+            else { continue }
+            var chart = OverviewChart(kind: kind)
+            let caption = entry.caption?.trimmingCharacters(in: .whitespacesAndNewlines)
+            chart.caption = caption?.isEmpty == false ? caption : nil
+            chart.quantityLabel = entry.quantityLabel
+            chart.priceLabel = entry.priceLabel
+            chart.demand = points(entry.demand)
+            chart.supply = points(entry.supply)
+            chart.demandBefore = points(entry.demandBefore)
+            chart.supplyBefore = points(entry.supplyBefore)
+            chart.ceiling = entry.ceiling?.value
+            chart.floor = entry.floor?.value
+            chart.tax = entry.tax?.value
+            chart.marginalCost = entry.marginalCost?.value
+            chart.showSurplus = entry.showSurplus
+            chart.xGood = entry.xGood
+            chart.yGood = entry.yGood
+            chart.frontiers = entry.frontiers?.compactMap { item in
+                guard let x = item.maxX?.value, let y = item.maxY?.value else { return nil }
+                return OverviewChart.Frontier(name: item.name ?? "", maxX: x, maxY: y)
+            }
+            guard let valid = OverviewCharts.validate(chart) else { continue }
+            result.append(GeneratedChart(sectionIndex: sectionNumber - 1, chart: valid))
         }
         return result
     }
@@ -1667,6 +1752,58 @@ public struct OllamaGenerator: CardGenerator {
         "...", "visual": null}], \
         "outcome": "..."}, "check": {"question": "...", "answer": "..."}, "claim": "..."}. No other \
         text.
+        """
+    }
+
+    /// The economics graphs pass: numbers only, like the figures pass. The
+    /// model copies two points per line and a control's number out of the
+    /// note; `OverviewCharts` works out every crossing, gap and area.
+    static func chartsPrompt(
+        noteTitle: String, courseName: String, noteContext: String, sectionHeadings: [String]
+    ) -> String {
+        let numbered = sectionHeadings.enumerated()
+            .map { "\($0.offset + 1). \($0.element)" }
+            .joined(separator: "\n")
+        return noteOpening(courseName: courseName, noteContext: noteContext) + """
+        You are choosing graphs for a lesson on the notes above. The lesson has these sections:
+        \(numbered)
+
+        There are two kinds of graph. Only use one when the note above states the numbers it \
+        needs: copy them from the note, never invent or estimate them. A graph drawn from \
+        invented numbers misleads a student, so an empty list is a normal and expected answer.
+
+        - market: a demand line, and a supply line unless the note is about one seller. Give \
+        each line as two points [quantity, price] that the note states (an equilibrium, an \
+        amount wanted or offered at a price, a price at which buyers want nothing). A fixed \
+        stock is a supply with the same quantity at two prices. Optional, each only when the \
+        note gives the number: "ceiling" (a legal maximum price), "floor" (a legal minimum \
+        price or wage), "tax" (a per-unit tax; give demand and supply as they are without the tax, never a \
+        line shifted by it), "marginalCost" (a single seller's constant cost \
+        of one more unit; leave out supply then), "demandBefore" or "supplyBefore" (the line \
+        before a shift the note describes), "showSurplus": true (to shade buyers' and sellers' \
+        gains). Give "quantityLabel" and "priceLabel" as the note names them, short.
+        - frontiers: what each person (or one economy) can make of two goods using all their \
+        time, as {"name", "maxX", "maxY"}: the most of the first good, and the most of the \
+        second. Give "xGood" and "yGood", plural, lowercase.
+
+        Use at most two graphs, at most one per section, each in the section whose idea it \
+        shows. Do not do any arithmetic: the app works out the equilibrium, the shortage, the \
+        tax wedge and every area.
+
+        Example, for a different note (rent frozen at $3,000 while 100 apartments exist and \
+        demand rose until 120 are wanted at $3,000 and the rent would clear at $4,000). Use the \
+        numbers from the note above, never these:
+        {"charts": [{"section": 2, "kind": "market", "caption": "The freeze holds the rent \
+        below where it would clear, so more people want apartments than exist.", \
+        "quantityLabel": "Apartments", "priceLabel": "Rent ($ a month)", "demand": [[100, 4000], \
+        [120, 3000]], "supply": [[100, 3000], [100, 4000]], "ceiling": 3000}]}
+        Another, for a note where Ana makes 6 shirts or 3 hats an hour and Ben 2 shirts or 2 hats:
+        {"charts": [{"section": 1, "kind": "frontiers", "xGood": "shirts", "yGood": "hats", \
+        "frontiers": [{"name": "Ana", "maxX": 6, "maxY": 3}, {"name": "Ben", "maxX": 2, "maxY": 2}]}]}
+
+        Note title: \(noteTitle)
+
+        Respond with ONLY one JSON object shaped {"charts": [...]}. No other text.
         """
     }
 

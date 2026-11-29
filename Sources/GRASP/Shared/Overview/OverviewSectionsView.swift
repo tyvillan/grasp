@@ -273,6 +273,11 @@ private struct LessonSectionView: View {
                     .padding(.top, 2)
             }
 
+            if let chart = section.chart {
+                EconChartCard(chart: chart)
+                    .padding(.top, 4)
+            }
+
             if !slides.isEmpty {
                 SlideStrip(slides: slides, onOpen: onOpenSlide)
                     .padding(.top, 4)

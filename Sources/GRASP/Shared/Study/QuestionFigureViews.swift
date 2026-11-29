@@ -66,13 +66,13 @@ struct QuestionFigureView: View {
 // MARK: - A plot area
 
 /// Maps data to the plot's rectangle and draws the pieces the figures share.
-private struct PlotArea {
+struct PlotArea {
     let rect: CGRect
     let xMax: Double
     let yMax: Double
 
-    init(size: CGSize, xMax: Double, yMax: Double) {
-        rect = CGRect(x: 40, y: 10, width: max(size.width - 40 - 14, 10), height: max(size.height - 10 - 34, 10))
+    init(size: CGSize, xMax: Double, yMax: Double, leftInset: CGFloat = 40) {
+        rect = CGRect(x: leftInset, y: 10, width: max(size.width - leftInset - 14, 10), height: max(size.height - 10 - 34, 10))
         self.xMax = xMax; self.yMax = yMax
     }
 

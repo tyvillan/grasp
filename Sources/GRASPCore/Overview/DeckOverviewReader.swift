@@ -53,6 +53,8 @@ public struct RenderedSection: Identifiable, Sendable {
     public let paragraphs: [String]
     public let terms: [LinkedDefinition]
     public let figure: RenderedFigure?
+    /// An economics graph, already checked to be drawable.
+    public let chart: OverviewChart?
     public let example: OverviewWorkedExample?
     public let check: OverviewCheck?
     /// The note is about math, so plain-text notation is drawn as math.
@@ -333,6 +335,7 @@ public enum DeckOverviewReader {
                         )
                     },
                     figure: figures[index],
+                    chart: section.chart.flatMap(OverviewCharts.validate),
                     example: section.example,
                     check: section.check,
                     isMath: isMath,

@@ -19,6 +19,9 @@ struct GRASPApp: App {
     init() {
         _ = GRASPFonts.available
         StubHooks.installCloudStub()
+        #if DEBUG && os(macOS)
+        ChartSnapshots.renderIfAsked()
+        #endif
     }
 
     var body: some Scene {

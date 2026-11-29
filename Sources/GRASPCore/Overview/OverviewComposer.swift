@@ -190,6 +190,23 @@ public enum OverviewComposer {
                     }
                     document.sections[proposed.sectionIndex].figure = figure
                 }
+                // Economics graphs: asked for only where the note talks about
+                // markets or frontiers and has numbers to draw them from.
+                if OverviewCharts.mightHaveCharts(chunk.text), !Task.isCancelled {
+                    progress?.begin("Finding graphs in the note")
+                    let charts = await generator.generateCharts(
+                        noteTitle: noteTitle,
+                        courseName: courseName,
+                        noteContext: chunk.text,
+                        sectionHeadings: document.sections.map(\.heading)
+                    )
+                    for proposed in charts where document.sections.indices.contains(proposed.sectionIndex) {
+                        guard document.sections[proposed.sectionIndex].chart == nil,
+                              OverviewCharts.isGrounded(proposed.chart, in: chunk.text)
+                        else { continue }
+                        document.sections[proposed.sectionIndex].chart = proposed.chart
+                    }
+                }
                 // A row-reduction figure *is* the worked example, with exact
                 // arithmetic. Any example the model wrote that pushes matrix
                 // rows around -- beside the figure or elsewhere in the lesson
