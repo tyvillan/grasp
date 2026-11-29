@@ -416,10 +416,11 @@ private struct PartSection: View {
         if practice > 0 { pieces.append("\(practice) practice") }
         let examples = part.examples.count - practice
         if examples > 0 { pieces.append("\(examples) example\(examples == 1 ? "" : "s")") }
-        if showsSkills, !focus.skills.isEmpty { pieces.append("\(focus.skills.count) skills") }
-        if !part.terms.isEmpty { pieces.append("\(part.terms.count) terms") }
-        if !focus.traps.isEmpty { pieces.append("\(focus.traps.count) traps") }
-        if !part.formulas.isEmpty { pieces.append("\(part.formulas.count) formulas") }
+        func counted(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
+        if showsSkills, !focus.skills.isEmpty { pieces.append(counted(focus.skills.count, "skill")) }
+        if !part.terms.isEmpty { pieces.append(counted(part.terms.count, "term")) }
+        if !focus.traps.isEmpty { pieces.append(counted(focus.traps.count, "trap")) }
+        if !part.formulas.isEmpty { pieces.append(counted(part.formulas.count, "formula")) }
         if pieces.isEmpty, !part.notes.isEmpty { pieces.append("notes") }
         return pieces.joined(separator: " · ")
     }
