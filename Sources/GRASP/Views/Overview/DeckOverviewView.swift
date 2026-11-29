@@ -154,9 +154,7 @@ struct DeckOverviewView: View {
                         // scrolls away is only useful at the top of the page.
                         if showsContents {
                             LessonContents(entries: overview.entries) { anchor in
-                                withAnimation(Motion.glideInOut) {
-                                    reader.scrollTo(anchor, anchor: .top)
-                                }
+                                jump(to: anchor, in: overview, reader: reader)
                             }
                             .frame(width: OverviewMetrics.contentsWidth, alignment: .leading)
                             .padding(.leading, leading + OverviewMetrics.measure + OverviewMetrics.contentsGap)
@@ -175,8 +173,12 @@ struct DeckOverviewView: View {
     /// Every note's lesson in reading order, with a rule between them so a
     /// multi-note deck reads as a sequence of lessons rather than one run of
     /// unrelated sections.
+    ///
+    /// Lazy, so only the lessons near the screen are built: a course or
+    /// All Cards page holds a dozen or more lessons with charts and
+    /// diagrams, and laying them all out at once made scrolling choppy.
     private func lessonColumn(_ overview: DeckOverview) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        LazyVStack(alignment: .leading, spacing: 0) {
             creditLine(overview)
                 .padding(.bottom, 12)
             if !overview.writable.isEmpty {
@@ -188,22 +190,44 @@ struct DeckOverviewView: View {
                     .padding(.bottom, 28)
             }
             ForEach(Array(overview.entries.enumerated()), id: \.element.id) { index, entry in
-                if index > 0 {
-                    Rectangle()
-                        .fill(GRASPColor.hairline)
-                        .frame(height: 1)
-                        .padding(.vertical, 40)
-                }
-                // Staleness is said once, by `staleNotice` above the
-                // lessons, with each changed note's own header carrying a
-                // small "Out of date" chip -- not a third banner per note.
-                OverviewSectionsView(overview: entry) { cardIds in
-                    if let first = cardIds.first { onOpenCard(first) }
+                // One child per lesson, so the lazy stack can build each on its own.
+                VStack(alignment: .leading, spacing: 0) {
+                    if index > 0 {
+                        Rectangle()
+                            .fill(GRASPColor.hairline)
+                            .frame(height: 1)
+                            .padding(.vertical, 40)
+                    }
+                    // Staleness is said once, by `staleNotice` above the
+                    // lessons, with each changed note's own header carrying a
+                    // small "Out of date" chip -- not a third banner per note.
+                    OverviewSectionsView(overview: entry) { cardIds in
+                        if let first = cardIds.first { onOpenCard(first) }
+                    }
                 }
                 .id(entry.id)
             }
             footer(overview)
                 .padding(.top, 32)
+        }
+    }
+
+    /// A contents link inside a lesson the lazy column hasn't built yet
+    /// can't be scrolled to directly: go to its lesson first, which builds
+    /// it, then to the section.
+    private func jump(to anchor: String, in overview: DeckOverview, reader: ScrollViewProxy) {
+        let lesson = overview.entries.first { entry in
+            entry.id == anchor || anchor.hasPrefix(entry.materialId + "#") || entry.sections.contains { $0.id == anchor }
+        }
+        // Lessons the column hasn't built yet are laid out at an estimated
+        // height, so one jump can land short. Go to the lesson, then to the
+        // target, and settle on it again once the lessons around it exist.
+        if let lesson { reader.scrollTo(lesson.id, anchor: .top) }
+        Task { @MainActor in
+            for delay in [60, 140, 260] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                reader.scrollTo(anchor, anchor: .top)
+            }
         }
     }
 
