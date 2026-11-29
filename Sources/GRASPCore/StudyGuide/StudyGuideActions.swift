@@ -347,6 +347,10 @@ public enum StudyGuideActions {
         public let formulas: [String]
         public let remember: [String]
         public let notes: [String]
+        /// How many of `traps` come from the first source (the guide the
+        /// part's title is from); the rest were added by later guides. nil
+        /// when the part has one source.
+        public var leadTrapCount: Int? = nil
 
         public struct Source: Sendable, Hashable {
             public let guideId: String
@@ -454,11 +458,16 @@ public enum StudyGuideActions {
                 }
             }
             let part = entry.part
+            let lead = entry.sources.count > 1
+                ? entry.sources.first.flatMap { source in
+                    documents.first(where: { $0.0.id == source.guideId })?.1.parts[source.partIndex].traps.count
+                }
+                : nil
             return PagePart(
                 number: part.number, title: part.title, questionCount: part.questionCount,
                 sources: entry.sources, deckIds: deckIds, skills: skills, traps: part.traps,
                 examples: examples, terms: part.terms, formulas: part.formulas,
-                remember: part.remember, notes: part.notes
+                remember: part.remember, notes: part.notes, leadTrapCount: lead
             )
         }
         .sorted { ($0.number ?? .max) < ($1.number ?? .max) }

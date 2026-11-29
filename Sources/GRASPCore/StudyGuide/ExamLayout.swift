@@ -106,3 +106,116 @@ public enum ExamLayout {
             .max { $0.term.count < $1.term.count }
     }
 }
+
+// MARK: - An exam in parts, each with its lectures
+
+extension ExamLayout {
+    /// One part of the exam as the page shows it: a heading with its share of
+    /// the questions, the lectures it covers, then the guide's own worked
+    /// examples for the whole part.
+    public struct ExamSection: Identifiable, Sendable {
+        public var id: String { number.map { "part\($0)" } ?? "more" }
+        public let number: Int?
+        /// "Lectures 1 to 5", or "More practice" for parts that fit no exam part.
+        public let title: String
+        public let questionCount: Int?
+        public let lectures: [StudyGuideActions.PagePart]
+        /// The exam part's own entry (its worked examples), when it has anything in it.
+        public let overview: StudyGuideActions.PagePart?
+    }
+
+    /// The page's parts grouped under the exam's parts: a guide like "Part 1:
+    /// Lectures 1 to 5, 10 questions" followed by a part per lecture shows
+    /// each lecture under its exam part instead of as a flat run of cards all
+    /// labelled "Part 1". nil when the guides have no such shape (fewer than
+    /// two parts with a question count, or no lectures under them), so the
+    /// page keeps its plain list.
+    public static func sections(_ parts: [StudyGuideActions.PagePart]) -> [ExamSection]? {
+        var heads: [Int: StudyGuideActions.PagePart] = [:]
+        for part in parts where part.questionCount != nil {
+            if let number = part.number, heads[number] == nil { heads[number] = part }
+        }
+        guard heads.count >= 2 else { return nil }
+        let headIds = Set(heads.values.map(\.id))
+        var sections = heads.keys.sorted().map { number -> ExamSection in
+            let head = heads[number]!
+            let hasContent = !head.examples.isEmpty || !head.skills.isEmpty || !head.traps.isEmpty
+                || !head.notes.isEmpty || !head.terms.isEmpty || !head.formulas.isEmpty || !head.remember.isEmpty
+            return ExamSection(number: number, title: sectionTitle(head.title, number: number),
+                               questionCount: head.questionCount,
+                               lectures: parts.filter { $0.number == number && !headIds.contains($0.id) },
+                               overview: hasContent ? head : nil)
+        }
+        guard sections.contains(where: { !$0.lectures.isEmpty }) else { return nil }
+        let rest = parts.filter { part in !headIds.contains(part.id) && !(part.number.map { heads[$0] != nil } ?? false) }
+        if !rest.isEmpty {
+            sections.append(ExamSection(number: nil, title: "More practice", questionCount: nil, lectures: rest, overview: nil))
+        }
+        return sections
+    }
+
+    /// "Lectures 1 to 5 · Worked examples" heads its section as "Lectures 1 to 5".
+    static func sectionTitle(_ title: String, number: Int) -> String {
+        var text = title
+        for suffix in [" · Worked examples", " · worked examples", ": Worked examples"] where text.hasSuffix(suffix) {
+            text = String(text.dropLast(suffix.count))
+        }
+        text = text.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? "Part \(number)" : text
+    }
+
+    /// "Lecture 17 · What an Extra Worker Is Worth" → ("Lecture 17", "What an
+    /// Extra Worker Is Worth"), so a card can carry the lecture as its small
+    /// label instead of a "Part 3" every card in the section shares.
+    public static func lectureHeading(_ title: String) -> (label: String?, title: String) {
+        guard let match = title.firstMatch(of: /^(Lectures?\s+[0-9][^·]*?)\s*·\s*(.+)$/) else { return (nil, title) }
+        return (String(match.1), String(match.2))
+    }
+
+    /// A part's skills and traps with the lead guide's (the professor's) first
+    /// and what other guides add kept apart, so the same idea worded twice
+    /// doesn't read as twice the work. A line another guide words almost the
+    /// same way is dropped; anything else is kept, under `moreSkills` and
+    /// `moreTraps`.
+    public struct Focus: Sendable {
+        public let skills: [StudyGuideActions.Skill]
+        public let traps: [String]
+        public let moreSkills: [StudyGuideActions.Skill]
+        public let moreTraps: [String]
+    }
+
+    public static func focus(_ part: StudyGuideActions.PagePart) -> Focus {
+        guard part.sources.count > 1, let lead = part.sources.first?.guideId else {
+            return Focus(skills: part.skills, traps: part.traps, moreSkills: [], moreTraps: [])
+        }
+        var skills = part.skills.filter { $0.guideId == lead }
+        var more = part.skills.filter { $0.guideId != lead }
+        if skills.isEmpty { skills = more; more = [] }
+        more = more.filter { extra in !skills.contains { restates(extra.text, $0.text) } }
+        let leadTraps = min(part.leadTrapCount ?? part.traps.count, part.traps.count)
+        var traps = Array(part.traps.prefix(leadTraps))
+        var moreTraps = Array(part.traps.dropFirst(leadTraps))
+        if traps.isEmpty { traps = moreTraps; moreTraps = [] }
+        moreTraps = moreTraps.filter { extra in !traps.contains { restates(extra, $0) } }
+        return Focus(skills: skills, traps: traps, moreSkills: more, moreTraps: moreTraps)
+    }
+
+    /// Two lines that say nearly the same thing: most of the shorter one's
+    /// words (by stem) are in the other.
+    static func restates(_ a: String, _ b: String) -> Bool {
+        let x = stems(a), y = stems(b)
+        let smaller = min(x.count, y.count)
+        guard smaller >= 3 else { return false }
+        return Double(x.intersection(y).count) / Double(smaller) >= 0.7
+    }
+
+    private static let filler: Set<String> = [
+        "the", "and", "for", "with", "from", "that", "this", "what", "which", "when", "how", "one", "more", "most",
+        "than", "into", "out", "each", "their", "your", "you", "about", "between", "based", "its", "are", "not",
+    ]
+
+    private static func stems(_ text: String) -> Set<String> {
+        Set(text.lowercased().split { !$0.isLetter }.map(String.init)
+            .filter { $0.count > 2 && !filler.contains($0) }.map { String($0.prefix(5)) })
+    }
+}

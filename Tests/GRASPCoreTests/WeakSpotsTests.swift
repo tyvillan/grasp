@@ -22,7 +22,7 @@ struct WeakSpotsTests {
         UnderstandingState(pips: [], asked: asked, level: level)
     }
 
-    @Test("a part with skills rated can't-yet and missed examples ranks above a part that is only untried")
+    @Test("a part with skills rated can't-yet and missed examples ranks first; a part only untried is not weak")
     func ranking() {
         let parts = [
             part(1, examples: ["Q one?"], decks: ["d1"]),
@@ -35,10 +35,9 @@ struct WeakSpotsTests {
             QuestionUnderstanding.key("Q three?"): state(.mastered, asked: true),
         ]
         let spots = WeakSpots.rank(parts: parts, states: states)
-        #expect(spots.map(\.partNumber) == [2, 1])
+        #expect(spots.map(\.partNumber) == [2])
         #expect(spots[0].weakSkills == ["Find the tax wedge", "Read a table"])
         #expect(spots[0].missedExamples == 1)
-        #expect(spots[1].untriedExamples == 1)
         #expect(spots[0].deckIds == ["d2"])
     }
 

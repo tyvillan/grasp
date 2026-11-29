@@ -21,7 +21,9 @@ public enum WeakSpots {
     }
 
     /// The parts with something to work on, weakest first. A part everything
-    /// is understood in does not appear.
+    /// is understood in does not appear, and neither does one nothing has
+    /// been tried or rated in yet: not started is not weak, and listing every
+    /// untouched part as "8 not tried of 8" said nothing.
     public static func rank(parts: [StudyGuideActions.PagePart], states: [String: UnderstandingState],
                             limit: Int = 5) -> [Spot] {
         var spots: [Spot] = []
@@ -36,7 +38,7 @@ public enum WeakSpots {
                 if state?.asked == true { missed += 1 } else { untried += 1 }
             }
             let score = 3 * Double(cantYet.count) + 1.5 * Double(shaky.count) + 2 * Double(missed) + 0.5 * Double(untried)
-            guard score > 0 else { continue }
+            guard cantYet.count + shaky.count + missed > 0 else { continue }
             spots.append(Spot(partId: part.id, partNumber: part.number, partTitle: part.title, deckIds: part.deckIds,
                               weakSkills: cantYet + shaky, missedExamples: missed, untriedExamples: untried,
                               exampleCount: total, score: score))

@@ -44,12 +44,26 @@ struct ExamGuideContent: View {
                     store.rateSkill(guideId: skill.guideId, skillId: skill.skillId, rating: rating)
                 })
             }
-            ForEach(ExamLayout.Band.allCases, id: \.self) { band in
-                let parts = page.parts.filter { ExamLayout.band(for: $0) == band }
-                if !parts.isEmpty {
+            if let sections = ExamLayout.sections(page.parts) {
+                // The exam's own parts as headings, each lecture under its part,
+                // then that part's worked examples.
+                ForEach(sections) { section in
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionLabel(band == .topics && buckets != nil ? "Details by part" : band.label)
-                        ForEach(parts) { part in partView(part, showsSkills: buckets == nil) }
+                        ExamSectionHeader(section: section, total: page.questionCount)
+                        ForEach(section.lectures) { part in partView(part, showsSkills: buckets == nil, role: .lecture) }
+                        if let overview = section.overview {
+                            partView(overview, showsSkills: buckets == nil, role: .partExamples)
+                        }
+                    }
+                }
+            } else {
+                ForEach(ExamLayout.Band.allCases, id: \.self) { band in
+                    let parts = page.parts.filter { ExamLayout.band(for: $0) == band }
+                    if !parts.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionLabel(band == .topics && buckets != nil ? "Details by part" : band.label)
+                            ForEach(parts) { part in partView(part, showsSkills: buckets == nil) }
+                        }
                     }
                 }
             }
@@ -139,9 +153,11 @@ struct ExamGuideContent: View {
         return text
     }
 
-    private func partView(_ part: StudyGuideActions.PagePart, showsSkills: Bool) -> some View {
+    private func partView(_ part: StudyGuideActions.PagePart, showsSkills: Bool,
+                          role: PartSection.Role = .part) -> some View {
         PartSection(
             part: part,
+            role: role,
             total: page.questionCount,
             decks: decks,
             showsSkills: showsSkills,
@@ -275,6 +291,18 @@ private struct ExamHeader: View {
                 .graspType(.body)
                 .foregroundStyle(GRASPColor.textSecondary)
             }
+            if page.guides.count > 1 {
+                // Several guides make one page; their files are one click away.
+                DisclosureGroup("Built from \(page.guides.count) guides") { guideList.padding(.top, 6) }
+                    .graspType(.body)
+                    .foregroundStyle(GRASPColor.textSecondary)
+            } else {
+                guideList.padding(.top, 6)
+            }
+        }
+    }
+
+    private var guideList: some View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(page.guides) { guide in
                     HStack(spacing: 8) {
@@ -308,15 +336,61 @@ private struct ExamHeader: View {
                     }
                 }
             }
-            .padding(.top, 6)
+    }
+}
+
+// MARK: - An exam part's heading
+
+/// "PART 1 · Lectures 1 to 5" with its share of the questions, over the
+/// lecture cards it covers.
+private struct ExamSectionHeader: View {
+    let section: ExamLayout.ExamSection
+    let total: Int?
+
+    var body: some View {
+        HStack(alignment: .lastTextBaseline) {
+            VStack(alignment: .leading, spacing: 3) {
+                if let number = section.number {
+                    Text("Part \(number)")
+                        .graspType(.eyebrow).textCase(.uppercase)
+                        .foregroundStyle(GRASPColor.accent)
+                }
+                Text(section.title)
+                    .graspType(.title)
+                    .foregroundStyle(GRASPColor.textPrimary)
+            }
+            Spacer()
+            if let count = section.questionCount {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(total.map { "\(count) of \($0) questions" } ?? "\(count) questions")
+                        .graspType(.meta).monospacedDigit()
+                        .foregroundStyle(GRASPColor.textSecondary)
+                    if let total, total > 0 {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(GRASPColor.inset)
+                                Capsule().fill(GRASPColor.accent).frame(width: geo.size.width * Double(count) / Double(total))
+                            }
+                        }
+                        .frame(width: 110, height: 4)
+                    }
+                }
+            }
         }
+        .padding(.top, 8).padding(.bottom, 2)
     }
 }
 
 // MARK: - A part
 
 private struct PartSection: View {
+    /// How the card is labelled: a guide's own part ("Part 2"), a lecture
+    /// under its exam part ("Lecture 6"), or the exam part's worked examples,
+    /// whose part and question count are already in the heading above.
+    enum Role { case part, lecture, partExamples }
+
     let part: StudyGuideActions.PagePart
+    var role: Role = .part
     let total: Int?
     let decks: [Deck]
     let showsSkills: Bool
@@ -332,6 +406,8 @@ private struct PartSection: View {
     /// The only part opens itself once, so collapsing it sticks when the page scrolls off and back.
     @State private var didAutoOpen = false
 
+    private var focus: ExamLayout.Focus { ExamLayout.focus(part) }
+
     /// One line saying what's inside, so a closed part still tells you
     /// whether it's worth opening.
     private var summary: String {
@@ -340,9 +416,9 @@ private struct PartSection: View {
         if practice > 0 { pieces.append("\(practice) practice") }
         let examples = part.examples.count - practice
         if examples > 0 { pieces.append("\(examples) example\(examples == 1 ? "" : "s")") }
-        if showsSkills, !part.skills.isEmpty { pieces.append("\(part.skills.count) skills") }
+        if showsSkills, !focus.skills.isEmpty { pieces.append("\(focus.skills.count) skills") }
         if !part.terms.isEmpty { pieces.append("\(part.terms.count) terms") }
-        if !part.traps.isEmpty { pieces.append("\(part.traps.count) traps") }
+        if !focus.traps.isEmpty { pieces.append("\(focus.traps.count) traps") }
         if !part.formulas.isEmpty { pieces.append("\(part.formulas.count) formulas") }
         if pieces.isEmpty, !part.notes.isEmpty { pieces.append("notes") }
         return pieces.joined(separator: " · ")
@@ -378,18 +454,39 @@ private struct PartSection: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 16) {
             coverage
-            if showsSkills, !part.skills.isEmpty {
+            let focus = self.focus
+            if showsSkills, !focus.skills.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionLabel("You should be able to")
-                    ForEach(part.skills) { skill in
+                    ForEach(focus.skills) { skill in
                         SkillRow(skill: skill, terms: allTerms, subject: subject, onRate: { onRate(skill, $0) })
                     }
                 }
             }
-            if !part.traps.isEmpty {
+            if !focus.traps.isEmpty {
                 QuietBlock(label: "Traps the wrong answers are built on") {
-                    BulletList(items: part.traps)
+                    BulletList(items: focus.traps)
                 }
+            }
+            let extra = (showsSkills ? focus.moreSkills.count : 0) + focus.moreTraps.count
+            if extra > 0 {
+                // Another guide's wording of the same lecture: kept, one click away,
+                // so the lecture reads as one list rather than two.
+                DisclosureGroup("\(extra) more from your other guides") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if showsSkills {
+                            ForEach(focus.moreSkills) { skill in
+                                SkillRow(skill: skill, terms: allTerms, subject: subject, onRate: { onRate(skill, $0) })
+                            }
+                        }
+                        if !focus.moreTraps.isEmpty {
+                            QuietBlock(label: "More traps") { BulletList(items: focus.moreTraps) }
+                        }
+                    }
+                    .padding(.top, 10)
+                }
+                .graspType(.meta)
+                .foregroundStyle(GRASPColor.textSecondary)
             }
             if !part.terms.isEmpty {
                 QuietBlock(label: "Key terms") {
@@ -454,21 +551,37 @@ private struct PartSection: View {
         return exampleStates[QuestionUnderstanding.key(of: item.example)]
     }
 
+    private var eyebrow: String? {
+        switch role {
+        case .part: return part.number.flatMap { isOnlyPart ? nil : "Part \($0)" }
+        case .lecture: return ExamLayout.lectureHeading(part.title).label
+        case .partExamples: return nil
+        }
+    }
+
+    private var displayTitle: String {
+        switch role {
+        case .part: return part.title
+        case .lecture: return ExamLayout.lectureHeading(part.title).title
+        case .partExamples: return "Worked examples for this part"
+        }
+    }
+
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                if let number = part.number, !isOnlyPart {
-                    Text("Part \(number)")
+                if let eyebrow {
+                    Text(eyebrow)
                         .graspType(.eyebrow)
                         .textCase(.uppercase)
                         .foregroundStyle(GRASPColor.textTertiary)
                 }
-                Text(part.title)
-                    .graspType(.title)
+                Text(displayTitle)
+                    .graspType(role == .partExamples ? .rowTitle : .title)
                     .foregroundStyle(GRASPColor.textPrimary)
             }
             Spacer()
-            if let count = part.questionCount {
+            if role == .part, let count = part.questionCount {
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(total.map { "\(count) of \($0) questions" } ?? "\(count) questions")
                         .graspType(.meta)
@@ -536,7 +649,13 @@ private struct PartNotes: View {
     @State private var showsOriginal = false
 
     private var text: String { part.notes.joined(separator: "\n") }
-    private var needsRewrite: Bool { text.count >= 160 && part.sources.first != nil }
+    /// Only a handout's run of code and comments is rewritten. Plain notes
+    /// ("Where to review: the post's sections…") read fine as they are, and
+    /// a rewrite turned them into headed blocks of quoted titles.
+    private var needsRewrite: Bool {
+        text.count >= 160 && part.sources.first != nil
+            && part.notes.joined(separator: "\n").split(separator: "\n").contains { GuideText.isCode(String($0)) }
+    }
 
     var body: some View {
         Group {
