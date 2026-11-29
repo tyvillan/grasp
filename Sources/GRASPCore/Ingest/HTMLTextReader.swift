@@ -20,6 +20,7 @@ public enum HTMLTextReader {
             // (?s): a dot also matches a line break, so a block spanning lines goes whole.
             s = s.replacingOccurrences(of: "(?s)" + pattern, with: "", options: [.regularExpression, .caseInsensitive])
         }
+        s = tablesAsRows(s)
         // List items become bullets; the other block ends become line breaks.
         s = s.replacingOccurrences(of: "<li\\b[^>]*>", with: "\n• ", options: [.regularExpression, .caseInsensitive])
         s = s.replacingOccurrences(of: "</t[dh]\\s*>", with: "  ", options: [.regularExpression, .caseInsensitive])
@@ -35,6 +36,45 @@ public enum HTMLTextReader {
         }.filter { !$0.isEmpty && $0 != "•" }
         let result = lines.joined(separator: "\n")
         return result.isEmpty ? nil : result
+    }
+
+    /// Each table row as one line, `| cell | cell |`, so a worked example
+    /// that says "use the cottage table" can carry the table with it rather
+    /// than a run of cells with nothing between them.
+    static func tablesAsRows(_ html: String) -> String {
+        guard let table = try? NSRegularExpression(pattern: "(?s)<table\\b.*?</table\\s*>", options: .caseInsensitive),
+              let row = try? NSRegularExpression(pattern: "(?s)<tr\\b.*?</tr\\s*>", options: .caseInsensitive),
+              let cell = try? NSRegularExpression(pattern: "(?s)<t[dh]\\b[^>]*>(.*?)</t[dh]\\s*>", options: .caseInsensitive)
+        else { return html }
+        let ns = html as NSString
+        var out = "", last = 0
+        for match in table.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: match.range.location - last))
+            let body = ns.substring(with: match.range)
+            let bodyNS = body as NSString
+            var rows: [String] = []
+            for r in row.matches(in: body, range: NSRange(location: 0, length: bodyNS.length)) {
+                let rowText = bodyNS.substring(with: r.range)
+                let rowNS = rowText as NSString
+                let cells = cell.matches(in: rowText, range: NSRange(location: 0, length: rowNS.length)).map { c -> String in
+                    let inner = rowNS.substring(with: c.range(at: 1))
+                        .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                    return decodeEntities(inner)
+                        .replacingOccurrences(of: "[\\s\\u{00A0}]+", with: " ", options: .regularExpression)
+                        .replacingOccurrences(of: "|", with: "/")
+                        .trimmingCharacters(in: .whitespaces)
+                }
+                if !cells.isEmpty {
+                    rows.append("| " + cells.joined(separator: " | ") + " |")
+                    // A divider under the header, as markdown has, so two
+                    // tables in a row stay two tables.
+                    if rows.count == 1 { rows.append("|" + String(repeating: " --- |", count: cells.count)) }
+                }
+            }
+            out += "\n" + rows.joined(separator: "\n") + "\n"
+            last = match.range.location + match.range.length
+        }
+        return out + ns.substring(from: last)
     }
 
     static func decodeEntities(_ text: String) -> String {

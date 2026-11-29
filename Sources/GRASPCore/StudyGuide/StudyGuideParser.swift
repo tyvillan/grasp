@@ -87,6 +87,12 @@ public enum StudyGuideParser {
         pattern: #"^part\s+(\d{1,2})\s*[•·:\-–—.]\s*(.+?)\s*(?:\((\d{1,3})\s*(?:questions?|qs?)?\))?\s*\.?$"#,
         options: [.caseInsensitive]
     )
+    /// "Lecture 6 · Price Controls", "Lectures 19 and 20 · What the Future Is
+    /// Worth Today": one lecture's skills and traps inside an exam part.
+    static let lectureHeading = try! NSRegularExpression(
+        pattern: #"^lectures?\s+(\d{1,2})(?:\s*(?:,|and|&|to|-|–)\s*\d{1,2})*\s*[•·:\-–—]\s*(.+?)\s*$"#,
+        options: [.caseInsensitive]
+    )
     static let exampleStart = try! NSRegularExpression(
         pattern: #"^(?:[v▼▶►]\s+)?example(?:\s+(\d{1,3}))?\s*([:\-–—.])\s*(.*)$"#,
         options: [.caseInsensitive]
@@ -221,6 +227,15 @@ public enum StudyGuideParser {
         /// Table cells dropped since the last thing kept: the next example
         /// may be the question that reads that table.
         var debris: [String] = []
+        /// Tables read in the current part, each a header row and its rows,
+        /// waiting for the example that names one.
+        var tables: [[String]] = []
+        /// The exam part ("Part 2 · Lectures 6 to 12") whose lectures are
+        /// being read as parts of their own; its worked examples go back to it.
+        var examPartIndex: Int?
+        /// Exam parts that were split into lectures, moved after their
+        /// lectures once the run ends so the worked examples come last.
+        var splitParts: [Int] = []
 
         enum Attach { case none, term, formula, paragraph }
 
@@ -232,7 +247,22 @@ public enum StudyGuideParser {
                 step()
             }
             flushParagraph()
+            placeSplitParts()
             return document
+        }
+
+        /// Each split exam part goes after its last lecture: its intro and
+        /// worked examples read as the part's practice, after the topics.
+        mutating func placeSplitParts() {
+            for examIndex in splitParts.reversed() {
+                guard let number = document.parts[examIndex].number else { continue }
+                var end = examIndex
+                while end + 1 < document.parts.count, document.parts[end + 1].number == number,
+                      document.parts[end + 1].questionCount == nil, !splitParts.contains(end + 1) { end += 1 }
+                guard end > examIndex else { continue }
+                let part = document.parts.remove(at: examIndex)
+                document.parts.insert(part, at: end)
+            }
         }
 
         // Title, exam date and format from the lines before the first part.
@@ -316,6 +346,52 @@ public enum StudyGuideParser {
                 return
             }
 
+            if StudyGuideParser.isTableRow(line.text) {
+                flushParagraph()
+                var found: [[String]] = [[]]
+                while index < lines.count, StudyGuideParser.isTableRow(lines[index].text) {
+                    let row = lines[index].text
+                    if row.range(of: #"^[|\s:\-]+$"#, options: .regularExpression) != nil {
+                        // A divider, |---|---|, sits under a header: the row
+                        // above it starts a new table.
+                        if found[found.count - 1].count > 1, let header = found[found.count - 1].popLast() {
+                            found.append([header])
+                        }
+                    } else {
+                        found[found.count - 1].append(row)
+                    }
+                    index += 1
+                }
+                for rows in found where !rows.isEmpty {
+                    if partIndex == nil {
+                        document.notes.append(rows.joined(separator: "\n"))
+                    } else {
+                        tables.append(rows)
+                        debris.append(rows.joined(separator: "\n"))
+                    }
+                }
+                return
+            }
+
+            if !line.bullet, partIndex != nil, let lecture = match(lectureHeading, line.text), lecture[1] != nil,
+               let exam = examPartIndex ?? partIndex, let number = document.parts[exam].number {
+                flushParagraph()
+                if examPartIndex == nil {
+                    examPartIndex = exam
+                    splitParts.append(exam)
+                }
+                document.parts.append(StudyGuideDocument.Part(
+                    number: number,
+                    title: StudyGuideParser.displayTitle(line.text),
+                    page: line.page
+                ))
+                partIndex = document.parts.count - 1
+                attach = .none
+                debris = []
+                index += 1
+                return
+            }
+
             if !line.bullet, let heading = match(partHeading, line.text), let title = heading[1] {
                 flushParagraph()
                 // "Part 1 · Worked examples" after "Part 1 · Lectures 1 to 5" is
@@ -323,9 +399,13 @@ public enum StudyGuideParser {
                 if let current = partIndex, let number = heading[0].flatMap(Int.init),
                    document.parts[current].number == number,
                    title.lowercased().hasPrefix("worked example") || title.lowercased() == "examples" {
+                    // Split into lectures: the examples belong to the exam part.
+                    if let exam = examPartIndex { partIndex = exam }
                     index += 1
                     return
                 }
+                examPartIndex = nil
+                tables = []
                 document.parts.append(StudyGuideDocument.Part(
                     number: heading[0].flatMap(Int.init),
                     title: StudyGuideParser.displayTitle(title),
@@ -360,7 +440,10 @@ public enum StudyGuideParser {
                 flushParagraph()
                 var example = readExample()
                 let previous = partIndex.flatMap { document.parts[$0].examples.last }
-                if StudyGuideParser.usesFigure(example, debris: debris, previous: previous) {
+                if let table = StudyGuideParser.table(for: example, among: tables) {
+                    // The table travels with the question, so it needs no page.
+                    example.question += "\n" + table.joined(separator: "\n")
+                } else if StudyGuideParser.usesFigure(example, debris: debris, previous: previous) {
                     example.usesFigure = true
                 }
                 debris = []
@@ -489,9 +572,10 @@ public enum StudyGuideParser {
         }
 
         func isStructural(_ line: Line) -> Bool {
-            if match(exampleStart, line.text) != nil { return true }
+            if match(exampleStart, line.text) != nil || StudyGuideParser.isTableRow(line.text) { return true }
             guard !line.bullet else { return false }
             return match(partHeading, line.text) != nil
+                || (partIndex != nil && match(lectureHeading, line.text) != nil)
                 || startsWithAny(line.text, skillHeaders)
                 || (startsWithAny(line.text, trapHeaders) && words(line.text) <= 10)
                 || match(rememberStart, line.text) != nil
@@ -670,6 +754,29 @@ public enum StudyGuideParser {
     }
 
     // MARK: - Tables and figures
+
+    /// `| cell | cell |`, as the HTML reader writes a table row and as a
+    /// markdown guide has them.
+    static func isTableRow(_ text: String) -> Bool {
+        text.hasPrefix("|") && text.hasSuffix("|") && text.filter({ $0 == "|" }).count >= 3
+    }
+
+    /// The table an example names: "Use the cottage table" finds the one
+    /// whose header says "Cottages renters want"; "the table" alone, the
+    /// only one there is.
+    static func table(for example: StudyGuideDocument.Example, among tables: [[String]]) -> [String]? {
+        guard !tables.isEmpty else { return nil }
+        let text = example.question.lowercased()
+        guard let regex = try? NSRegularExpression(pattern: #"\b(?:the|this)\s+(?:([a-z]+)\s+)?(?:table|schedule)\b"#),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+        else { return nil }
+        guard let range = Range(match.range(at: 1), in: text) else {
+            return tables.count == 1 ? tables[0] : nil
+        }
+        let stem = String(text[range].prefix(4))
+        return tables.first { $0.first?.lowercased().contains(stem) == true }
+            ?? (tables.count == 1 ? tables[0] : nil)
+    }
 
     static let figureReference = try! NSRegularExpression(
         pattern: #"\b(?:the|this|that)\s+(?:table|figure|graph|chart|schedule|diagram)\b|\b(?:each|every)\s+(?:row|column)\b"#,

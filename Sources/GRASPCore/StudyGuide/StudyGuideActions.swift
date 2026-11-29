@@ -406,7 +406,12 @@ public enum StudyGuideActions {
             notes += document.notes
             for (index, part) in document.parts.enumerated() {
                 let source = PagePart.Source(guideId: guide.id, partIndex: index)
-                if let at = merged.firstIndex(where: { StudyGuideMatcher.samePart($0.part, part) }) {
+                // Two parts of one guide are never the same part: "Lecture 17 ·
+                // What an Extra Worker Is Worth" and "Lectures 19 and 20 · What
+                // the Future Is Worth Today" share words, not a topic.
+                if let at = merged.firstIndex(where: { entry in
+                    !entry.sources.contains { $0.guideId == guide.id } && StudyGuideMatcher.samePart(entry.part, part)
+                }) {
                     merged[at].part = combine(merged[at].part, part)
                     merged[at].sources.append(source)
                 } else {

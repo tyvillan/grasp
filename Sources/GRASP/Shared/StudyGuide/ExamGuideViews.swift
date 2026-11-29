@@ -953,12 +953,16 @@ struct GuideText: View {
         let isCode: Bool
         let text: String
         var matrix: TextMatrix?
+        /// `| a | b |` rows: a table the question reads from.
+        var table: [[String]]?
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Self.segments(text)) { segment in
-                if let matrix = segment.matrix {
+                if let table = segment.table {
+                    GuideTableView(rows: table).padding(.vertical, 2)
+                } else if let matrix = segment.matrix {
                     TextMatrixView(matrix: matrix).padding(.vertical, 2)
                 } else if segment.isCode {
                     Text(segment.text)
@@ -1064,13 +1068,66 @@ struct GuideText: View {
             if !joined.isEmpty { result.append(Segment(id: result.count, isCode: code, text: joined)) }
             lines = []
         }
+        var tableRows: [[String]] = []
+        func flushTable() {
+            if !tableRows.isEmpty { result.append(Segment(id: result.count, isCode: false, text: "", table: tableRows)) }
+            tableRows = []
+        }
         for line in text.components(separatedBy: "\n") {
+            if let cells = tableCells(line) {
+                if tableRows.isEmpty { flush() }
+                tableRows.append(cells)
+                continue
+            }
+            flushTable()
             let lineIsCode = isCode(line) || (code && line.trimmingCharacters(in: .whitespaces).isEmpty)
             if lineIsCode != code { flush(); code = lineIsCode }
             lines.append(line)
         }
+        flushTable()
         flush()
         return result
+    }
+
+    /// The cells of a `| a | b |` row with at least two columns and some
+    /// words or money in it; a matrix row of bare numbers stays a matrix.
+    static func tableCells(_ line: String) -> [String]? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.hasPrefix("|"), t.hasSuffix("|"), t.count > 2,
+              t.contains(where: { $0.isLetter || $0 == "$" }) else { return nil }
+        let cells = t.dropFirst().dropLast().components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        return cells.count >= 2 ? cells : nil
+    }
+}
+
+/// A table a guide's question reads from, header row first, columns lined up.
+struct GuideTableView: View {
+    let rows: [[String]]
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                        Text(cell)
+                            .graspType(index == 0 ? .rowTitle : .body)
+                            .monospacedDigit()
+                            .foregroundStyle(index == 0 ? GRASPColor.textSecondary : GRASPColor.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .background(index == 0 ? GRASPColor.surface : Color.clear)
+                if index < rows.count - 1 {
+                    Divider().overlay(GRASPColor.hairline)
+                }
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(GRASPColor.hairline, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .frame(maxWidth: 560, alignment: .leading)
     }
 }
 
