@@ -133,11 +133,43 @@ public enum OverviewReview {
             return section
         }
         document.takeaways = withoutNearDuplicates(document.takeaways)
+        document = withMoneySigns(document)
         document.objectives = document.objectives.filter { objective in
             // "covers" -- a plan's field name leaking into its content.
             objective.split(separator: " ").count >= 3 && !objective.contains("],[") && !objective.contains("{")
         }
         return document
+    }
+
+    /// "3,000 dollars" as "$3,000" everywhere in the lesson. Models often
+    /// spell the currency out (the prompt asks for no LaTeX dollar signs),
+    /// and a page of "4,000 dollars" next to a graph labelled "$4,000"
+    /// reads like two different numbers. Every string is rewritten, so a
+    /// field added later is covered too.
+    static func withMoneySigns(_ document: OverviewDocument) -> OverviewDocument {
+        guard let data = try? JSONEncoder().encode(document),
+              data.range(of: Data("dollar".utf8)) != nil,
+              let tree = try? JSONSerialization.jsonObject(with: data),
+              let out = try? JSONSerialization.data(withJSONObject: moneySigns(in: tree)),
+              let rewritten = try? JSONDecoder().decode(OverviewDocument.self, from: out)
+        else { return document }
+        return rewritten
+    }
+
+    private static func moneySigns(in value: Any) -> Any {
+        switch value {
+        case let text as String: return moneySigns(text)
+        case let list as [Any]: return list.map(moneySigns(in:))
+        case let object as [String: Any]: return object.mapValues(moneySigns(in:))
+        default: return value
+        }
+    }
+
+    static func moneySigns(_ text: String) -> String {
+        guard text.contains("dollar") else { return text }
+        return text.replacingOccurrences(
+            of: #"(?<![\w$.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s+dollars?\b"#,
+            with: "\\$$1$2", options: .regularExpression)
     }
 
     /// LaTeX, or an equation between invented variables, in a sentence
@@ -189,15 +221,17 @@ public enum OverviewReview {
     /// A worked example's steps without the parts that only repeat it:
     /// - a flow picture whose boxes say what the step already says ("If →
     ///   Then → Test" beside steps labelled If, Then and Test), or the same
-    ///   flow on every step with the highlight moving one box a step, which
-    ///   is the step list drawn again;
+    ///   flow on two or more steps with the highlight moving, which is the
+    ///   step list drawn again ("Demand increases → Price is frozen →
+    ///   Calculate gap" on the first and last of four steps);
     /// - a result that is the step's own label ("if", "then").
     /// Measured on a real economics lesson, where every step carried one.
     static func withoutEchoes(_ example: OverviewWorkedExample) -> OverviewWorkedExample {
         var example = example
         let flows = example.steps.map { $0.visual?.kind == .flow ? $0.visual?.nodes : nil }
-        // The same boxes on every step, highlighted or not, are the step list drawn again.
-        let sameFlowEveryStep = example.steps.count >= 2 && flows.allSatisfy { $0 != nil && $0 == flows[0] }
+        // The same boxes on more than one step, highlighted or not, are the
+        // step list drawn again, not a picture of any one step.
+        let repeated = Set(flows.compactMap { $0 }.filter { nodes in flows.filter { $0 == nodes }.count >= 2 })
         example.steps = example.steps.map { step in
             var step = step
             if let visual = step.visual, visual.kind == .flow {
@@ -206,7 +240,7 @@ public enum OverviewReview {
                 let nodeWords = words(nodes.joined(separator: " "))
                 let echoed = !nodeWords.isEmpty
                     && Double(nodeWords.filter { own.contains($0) }.count) / Double(nodeWords.count) >= 0.7
-                if sameFlowEveryStep || echoed || nodes.count < 2 { step.visual = nil }
+                if repeated.contains(nodes) || echoed || nodes.count < 2 { step.visual = nil }
             }
             if let result = step.result?.trimmingCharacters(in: .whitespacesAndNewlines) {
                 let same = result.lowercased() == step.label?.lowercased().trimmingCharacters(in: .whitespaces)

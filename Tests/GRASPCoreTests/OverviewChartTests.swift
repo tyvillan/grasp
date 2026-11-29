@@ -192,4 +192,42 @@ struct WorkedExampleEchoTests {
         #expect(example.steps[1].visual != nil)
         #expect(example.steps[1].result == "$240 a cottage")
     }
+
+    @Test("the same flow on two of four steps is the example's outline, and goes; a flow on one step that adds something stays")
+    func repeatedFlow() {
+        let nodes = ["Demand increases", "Price is frozen", "Calculate gap"]
+        var example = OverviewWorkedExample(steps: [
+            step("Freeze price", "The government mandates that rent stays at $3,000", "Price = $3,000", nodes: nodes, highlight: 1),
+            step("Measure demand", "Count how many want an apartment at the limit", "Qd = 120", nodes: nil, highlight: nil),
+            step("Measure supply", "Count the apartments offered at the limit", "Qs = 100", nodes: ["Cap at $680", "Search grows"], highlight: 0),
+            step("Find the gap", "Subtract quantity supplied from quantity demanded", "Shortage = 20", nodes: nodes, highlight: 2),
+        ])
+        example = OverviewReview.withoutEchoes(example)
+        #expect(example.steps[0].visual == nil && example.steps[3].visual == nil)
+        #expect(example.steps[2].visual != nil)
+    }
+}
+
+@Suite("Money written as money")
+struct MoneySignTests {
+    @Test("spelled-out dollar amounts become dollar signs; words and other numbers are left alone")
+    func amounts() {
+        #expect(OverviewReview.moneySigns("rent of 3,000 dollars while the freeze is also 3,000 dollars") == "rent of $3,000 while the freeze is also $3,000")
+        #expect(OverviewReview.moneySigns("a wage of 7 dollars an hour, 1 dollar more, 1.50 dollars a gallon")
+                == "a wage of $7 an hour, $1 more, $1.50 a gallon")
+        #expect(OverviewReview.moneySigns("parking passes for zero dollars, a few dollars, 30 units") == "parking passes for zero dollars, a few dollars, 30 units")
+    }
+
+    @Test("a whole lesson is rewritten, its graph kept")
+    func lesson() {
+        var section = OverviewSection(heading: "Rent", paragraphs: ["The rent is frozen at 3,000 dollars."])
+        var chart = OverviewChart(kind: "market")
+        chart.demand = [[100, 4000], [120, 3000]]; chart.supply = [[100, 3000], [100, 4000]]; chart.ceiling = 3000
+        section.chart = chart
+        let document = OverviewDocument(objectives: ["Find a full price of 4,000 dollars"], sections: [section], takeaways: [], formulas: [])
+        let cleaned = OverviewReview.withMoneySigns(document)
+        #expect(cleaned.sections[0].paragraphs == ["The rent is frozen at $3,000."])
+        #expect(cleaned.objectives == ["Find a full price of $4,000"])
+        #expect(cleaned.sections[0].chart == chart)
+    }
 }
