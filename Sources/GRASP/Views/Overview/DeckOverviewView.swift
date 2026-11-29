@@ -22,6 +22,9 @@ struct DeckOverviewView: View {
     let onOpenCard: (String) -> Void
 
     @State private var overview: DeckOverview?
+    /// The lesson being read: the last one whose top has scrolled past the
+    /// top of the page. The contents list expands only this one.
+    @State private var currentLesson: String?
     @State private var isGeneratorAvailable = false
     /// The run in progress, owned by the store so it survives a switch to
     /// the Cards tab and back (which rebuilds this view) with its Stop
@@ -129,10 +132,13 @@ struct DeckOverviewView: View {
                 // The contents rail only appears when there's room for it
                 // beside a full-measure column. Below that the column simply
                 // fills the pane -- a squeezed column plus a squeezed rail
-                // is worse than either on its own.
-                let unitWidth = OverviewMetrics.measure + OverviewMetrics.contentsGap
-                    + OverviewMetrics.contentsWidth
-                let showsContents = proxy.size.width >= unitWidth + 64
+                // is worse than either on its own. Above it the rail widens
+                // into the spare space (up to a limit), so lesson titles
+                // aren't cut short beside empty space.
+                let spare = proxy.size.width - OverviewMetrics.measure - OverviewMetrics.contentsGap - 64
+                let showsContents = spare >= OverviewMetrics.contentsWidth
+                let railWidth = min(OverviewMetrics.contentsMaxWidth, max(OverviewMetrics.contentsWidth, spare))
+                let unitWidth = OverviewMetrics.measure + OverviewMetrics.contentsGap + railWidth
                 // Column and rail are centred *together*, so on a wide
                 // window the spare space splits evenly either side instead
                 // of piling up on the right the way it used to.
@@ -149,14 +155,22 @@ struct DeckOverviewView: View {
                                 .padding(.vertical, 32)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .coordinateSpace(name: Self.scrollSpace)
+                        .onPreferenceChange(LessonTops.self) { tops in
+                            // Only a change of lesson redraws the rail, not every scrolled point.
+                            let reading = tops.filter { $0.value <= 140 }.max { $0.value < $1.value }?.key
+                                ?? overview.entries.first?.id
+                            if reading != currentLesson { currentLesson = reading }
+                        }
                         // Outside the scroll view, so it stays put while the
                         // lesson scrolls beside it -- a contents list that
                         // scrolls away is only useful at the top of the page.
                         if showsContents {
-                            LessonContents(entries: overview.entries) { anchor in
+                            LessonContents(entries: overview.entries,
+                                           current: currentLesson ?? overview.entries.first?.id) { anchor in
                                 jump(to: anchor, in: overview, reader: reader)
                             }
-                            .frame(width: OverviewMetrics.contentsWidth, alignment: .leading)
+                            .frame(width: railWidth, alignment: .leading)
                             .padding(.leading, leading + OverviewMetrics.measure + OverviewMetrics.contentsGap)
                             .padding(.top, 36)
                         }
@@ -205,12 +219,18 @@ struct DeckOverviewView: View {
                         if let first = cardIds.first { onOpenCard(first) }
                     }
                 }
+                .background(GeometryReader { geometry in
+                    Color.clear.preference(key: LessonTops.self,
+                                           value: [entry.id: geometry.frame(in: .named(Self.scrollSpace)).minY])
+                })
                 .id(entry.id)
             }
             footer(overview)
                 .padding(.top, 32)
         }
     }
+
+    private static let scrollSpace = "overviewScroll"
 
     /// A contents link inside a lesson the lazy column hasn't built yet
     /// can't be scrolled to directly: go to its lesson first, which builds
@@ -661,46 +681,100 @@ struct WriteOverviewsSheet: View {
 /// summary of the whole deck -- reading down it is reading the argument of
 /// the lecture. That's the other reason the headings are written as
 /// sentences rather than topics.
+/// Where each built lesson's top sits in the scroll view, by lesson id.
+private struct LessonTops: PreferenceKey {
+    static let defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// The "On this page" rail: every lesson under its lecture tag ("MODULE 2 ·
+/// SEP 3"), with only the lesson being read opened to its sections, so a
+/// course of a dozen lessons reads as a list of lectures, not a wall of
+/// headings. It keeps the open lesson in view as the page scrolls.
 private struct LessonContents: View {
     let entries: [RenderedOverview]
+    let current: String?
     let onJump: (String) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("On this page")
-                    .graspType(.eyebrow)
-                    .textCase(.uppercase)
-                    .foregroundStyle(GRASPColor.textTertiary)
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("On this page")
+                        .graspType(.eyebrow)
+                        .textCase(.uppercase)
+                        .foregroundStyle(GRASPColor.textTertiary)
 
-                ForEach(entries) { entry in
-                    VStack(alignment: .leading, spacing: 8) {
-                        // With several notes, each lesson's title leads its
-                        // own group; with one, the page title already says it.
-                        if entries.count > 1 {
-                            link(entry.title, anchor: entry.id, isTitle: true)
+                    ForEach(entries) { entry in
+                        let isOpen = entries.count == 1 || entry.id == current
+                        VStack(alignment: .leading, spacing: 7) {
+                            if entries.count > 1 {
+                                lessonLink(entry, isOpen: isOpen)
+                            }
+                            if isOpen {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    ForEach(entry.sections) { section in
+                                        link(section.heading, anchor: section.id)
+                                    }
+                                    if !entry.takeaways.isEmpty {
+                                        link("Key takeaways", anchor: "\(entry.materialId)#takeaways")
+                                    }
+                                }
+                                .padding(.leading, entries.count > 1 ? 10 : 0)
+                                .overlay(alignment: .leading) {
+                                    if entries.count > 1 {
+                                        Rectangle().fill(GRASPColor.accent.opacity(0.6)).frame(width: 2)
+                                    }
+                                }
+                            }
                         }
-                        ForEach(entry.sections) { section in
-                            link(section.heading, anchor: section.id, isTitle: false)
-                        }
-                        if !entry.takeaways.isEmpty {
-                            link("Key takeaways", anchor: "\(entry.materialId)#takeaways", isTitle: false)
-                        }
+                        .id(entry.id)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 24)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollIndicators(.never)
+            .onChange(of: current) { _, open in
+                guard let open else { return }
+                withAnimation(Motion.glide) { reader.scrollTo(open, anchor: .center) }
+            }
         }
-        .scrollIndicators(.never)
     }
 
-    private func link(_ text: String, anchor: String, isTitle: Bool) -> some View {
+    private func lessonLink(_ entry: RenderedOverview, isOpen: Bool) -> some View {
+        Button {
+            onJump(entry.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                if let kicker = entry.kicker {
+                    Text(kicker)
+                        .font(.graspUI(size: 10, weight: .semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(isOpen ? GRASPColor.accent : GRASPColor.textTertiary)
+                }
+                Text(entry.title)
+                    .font(.graspUI(size: 12.5, weight: .semibold))
+                    .foregroundStyle(isOpen ? GRASPColor.textPrimary : GRASPColor.textSecondary)
+                    .lineLimit(isOpen ? 3 : 2)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(entry.title)
+    }
+
+    private func link(_ text: String, anchor: String) -> some View {
         Button {
             onJump(anchor)
         } label: {
             Text(text)
-                .font(.graspUI(size: 12, weight: isTitle ? .semibold : .regular))
-                .foregroundStyle(isTitle ? GRASPColor.textPrimary : GRASPColor.textSecondary)
+                .font(.graspUI(size: 12))
+                .foregroundStyle(GRASPColor.textSecondary)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

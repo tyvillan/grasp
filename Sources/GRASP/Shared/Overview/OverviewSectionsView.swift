@@ -12,6 +12,8 @@ enum OverviewMetrics {
     static let measure: CGFloat = 680
     /// Width of the "On this page" rail.
     static let contentsWidth: CGFloat = 200
+    /// How wide the rail may grow into spare space on a wide window.
+    static let contentsMaxWidth: CGFloat = 300
     static let contentsGap: CGFloat = 48
 }
 
