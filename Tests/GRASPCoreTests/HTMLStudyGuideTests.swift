@@ -107,7 +107,7 @@ struct HTMLStudyGuideTests {
     @Test("each lecture inside an exam part is its own part, and the worked examples stay with the exam part, after its lectures")
     func lecturesSplit() throws {
         let document = StudyGuideParser.parse(try #require(HTMLTextReader.text(from: lecturePage)))
-        #expect(document.parts.map(\.title) == ["Lecture 6 · Price Controls", "Lectures 7 and 8 · Who Really Pays?", "Lectures 6 to 7"])
+        #expect(document.parts.map(\.title) == ["Lecture 6 · Price Controls", "Lectures 7 and 8 · Who Really Pays?", "Lectures 6 to 7 · Worked examples"])
         #expect(document.parts.allSatisfy { $0.number == 2 })
         #expect(document.parts[0].skills.count == 1)
         #expect(document.parts[0].traps.count == 1)

@@ -260,7 +260,9 @@ public enum StudyGuideParser {
                 while end + 1 < document.parts.count, document.parts[end + 1].number == number,
                       document.parts[end + 1].questionCount == nil, !splitParts.contains(end + 1) { end += 1 }
                 guard end > examIndex else { continue }
-                let part = document.parts.remove(at: examIndex)
+                var part = document.parts.remove(at: examIndex)
+                // Under its lectures it reads as their examples, not as a lecture.
+                if !part.examples.isEmpty { part.title += " · Worked examples" }
                 document.parts.insert(part, at: end)
             }
         }
