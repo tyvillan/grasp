@@ -196,8 +196,8 @@ public enum OverviewReview {
     static func withoutEchoes(_ example: OverviewWorkedExample) -> OverviewWorkedExample {
         var example = example
         let flows = example.steps.map { $0.visual?.kind == .flow ? $0.visual?.nodes : nil }
+        // The same boxes on every step, highlighted or not, are the step list drawn again.
         let sameFlowEveryStep = example.steps.count >= 2 && flows.allSatisfy { $0 != nil && $0 == flows[0] }
-            && example.steps.enumerated().allSatisfy { $0.element.visual?.highlight == $0.offset }
         example.steps = example.steps.map { step in
             var step = step
             if let visual = step.visual, visual.kind == .flow {

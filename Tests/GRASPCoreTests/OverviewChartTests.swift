@@ -168,6 +168,17 @@ struct WorkedExampleEchoTests {
         #expect(example.steps.allSatisfy { $0.result == nil })
     }
 
+    @Test("the same flow on every step goes even with no highlight")
+    func sameFlowNoHighlight() {
+        let nodes = ["Initial Market Price", "Frost Shifts Supply Left", "Price Rises", "Surplus Reallocated"]
+        var example = OverviewWorkedExample(steps: [
+            step("Measure", "Calculate the area above the original price", "Regions A + B + C", nodes: nodes, highlight: nil),
+            step("Track", "Shift the supply curve leftward", "Price rises", nodes: nodes, highlight: nil),
+        ])
+        example = OverviewReview.withoutEchoes(example)
+        #expect(example.steps.allSatisfy { $0.visual == nil })
+    }
+
     @Test("a flow that restates its own step goes; one that adds something stays; a real result stays")
     func echoedFlow() {
         var example = OverviewWorkedExample(steps: [
