@@ -235,14 +235,14 @@ public enum DeckOverviewReader {
         for material in materials {
             guard let stored = overviews[material.id] else {
                 missing.append(MissingOverview(
-                    materialId: material.id, title: material.title,
+                    materialId: material.id, title: lessonHeading(for: material).title,
                     reason: writabilityReason(for: material.id, notes: notes)
                 ))
                 continue
             }
             guard let document = stored.document() else {
                 missing.append(MissingOverview(
-                    materialId: material.id, title: material.title, reason: .unreadable
+                    materialId: material.id, title: lessonHeading(for: material).title, reason: .unreadable
                 ))
                 continue
             }
