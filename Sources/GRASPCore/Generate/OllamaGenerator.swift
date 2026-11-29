@@ -1732,8 +1732,10 @@ public struct OllamaGenerator: CardGenerator {
         notes actually show. Never make up a student, program or situation to carry the steps. \
         If the notes give code, a calculation or a process for this claim, the example is \
         required, not optional. Use null only if the notes give nothing to step through here.
-        - visual: for any step where a picture would make it clearer to someone new to the \
-        subject, add one. \(visualShapes) Use null for a step a picture wouldn't help.
+        - visual: only for a step where a picture shows something its words do not, to someone \
+        new to the subject. \(visualShapes) Never draw this example's own steps as a flow, and \
+        never box up words the step already says: the numbered steps are already the picture of \
+        the order. Most steps need none; use null for them.
         - check: one question that makes the reader think, of whichever kind fits this section \
         best: predict an outcome, spot the mistake in a plausible but wrong statement, apply the \
         idea to a case from the notes, or explain why. Don't default to what would happen if. \
