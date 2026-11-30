@@ -80,6 +80,8 @@ struct ContentView: View {
         VStack(spacing: 0) {
             TopBar(sidebarWidth: Self.sidebarWidth, showsSidebar: showsSidebar,
                    onHome: { selectedCourseId = Self.homeRoute }) {
+                sidebarToggles
+            } trailing: {
                 topBarActions
             }
             HStack(spacing: 0) {
@@ -306,18 +308,11 @@ struct ContentView: View {
         }
     }
 
-    /// The window's global actions, in the top bar: the deck-list and
-    /// sidebar toggles, search, and Add.
+    /// The sidebar and deck-list toggles, on the left of the top bar where
+    /// those panes slide out: the sidebar's first, then the deck list's,
+    /// in the order the panes sit.
     @ViewBuilder
-    private var topBarActions: some View {
-        if activeCourseId != nil {
-            TopBarButton(systemImage: "sidebar.squares.leading",
-                         help: showsDeckList ? "Hide deck list" : "Show deck list") {
-                withAnimation(Motion.snappy) {
-                    if isNarrow { narrowShowsDeckList.toggle() } else { isDeckListCollapsed.toggle() }
-                }
-            }
-        }
+    private var sidebarToggles: some View {
         TopBarButton(systemImage: "sidebar.left",
                      help: showsSidebar ? "Hide sidebar" : "Show sidebar") {
             withAnimation(Motion.snappy) {
@@ -331,6 +326,19 @@ struct ContentView: View {
             }
         }
         .keyboardShortcut("s", modifiers: [.command, .control])
+        if activeCourseId != nil {
+            TopBarButton(systemImage: "sidebar.squares.leading",
+                         help: showsDeckList ? "Hide deck list" : "Show deck list") {
+                withAnimation(Motion.snappy) {
+                    if isNarrow { narrowShowsDeckList.toggle() } else { isDeckListCollapsed.toggle() }
+                }
+            }
+        }
+    }
+
+    /// The window's global actions, on the right of the top bar: search and Add.
+    @ViewBuilder
+    private var topBarActions: some View {
         TopBarButton(systemImage: "magnifyingglass", help: "Search") { showingSearch = true }
             .keyboardShortcut("f", modifiers: [.command, .shift])
         Menu {
