@@ -62,7 +62,9 @@ struct LibraryView: View {
             .padding(.top, 32)
             .padding(.bottom, 48)
             .frame(maxWidth: 1180, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Centred, so hiding the sidebar splits the new room evenly
+            // instead of leaving it all on the right.
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(GRASPColor.canvas)
         .navigationTitle("Library")

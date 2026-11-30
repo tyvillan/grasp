@@ -129,28 +129,18 @@ struct DeckOverviewView: View {
     private var content: some View {
         if let overview, !overview.entries.isEmpty {
             GeometryReader { proxy in
-                // The contents rail only appears when there's room for it
-                // beside a full-measure column. Below that the column simply
-                // fills the pane -- a squeezed column plus a squeezed rail
-                // is worse than either on its own. Above it the rail widens
-                // into the spare space (up to a limit), so lesson titles
-                // aren't cut short beside empty space.
-                let spare = proxy.size.width - OverviewMetrics.measure - OverviewMetrics.contentsGap - 64
-                let showsContents = spare >= OverviewMetrics.contentsWidth
-                let railWidth = min(OverviewMetrics.contentsMaxWidth, max(OverviewMetrics.contentsWidth, spare))
-                let unitWidth = OverviewMetrics.measure + OverviewMetrics.contentsGap + railWidth
-                // Column and rail are centred *together*, so on a wide
-                // window the spare space splits evenly either side instead
-                // of piling up on the right the way it used to.
-                let leading = showsContents
-                    ? max(32, (proxy.size.width - unitWidth) / 2)
-                    : max(24, (proxy.size.width - OverviewMetrics.measure) / 2)
+                // The column and the rail grow into whatever room the pane has
+                // (hiding the app's sidebars widens both), within limits that
+                // keep lines readable; the rail only appears when it fits
+                // beside a full column. See `OverviewPageLayout`.
+                let layout = OverviewPageLayout(width: proxy.size.width)
+                let showsContents = layout.railWidth != nil
+                let leading = layout.leading
                 ScrollViewReader { reader in
                     ZStack(alignment: .topLeading) {
                         ScrollView {
                             lessonColumn(overview)
-                                .frame(width: min(OverviewMetrics.measure, proxy.size.width - 48),
-                                       alignment: .leading)
+                                .frame(width: layout.measure, alignment: .leading)
                                 .padding(.leading, leading)
                                 .padding(.vertical, 32)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -170,8 +160,8 @@ struct DeckOverviewView: View {
                                            current: currentLesson ?? overview.entries.first?.id) { anchor in
                                 jump(to: anchor, in: overview, reader: reader)
                             }
-                            .frame(width: railWidth, alignment: .leading)
-                            .padding(.leading, leading + OverviewMetrics.measure + OverviewMetrics.contentsGap)
+                            .frame(width: layout.railWidth ?? 0, alignment: .leading)
+                            .padding(.leading, leading + layout.measure + layout.gap)
                             .padding(.top, 36)
                         }
                     }
