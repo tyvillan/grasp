@@ -224,7 +224,10 @@ struct ContentView: View {
         .overlay(alignment: pageFlow.direction > 0 ? .bottom : .top) {
             if pageFlow.progress > 0, let next = PageFlow.neighbor(of: currentPlace, pageFlow.direction) {
                 PageFlowHint(title: PageFlow.title(of: next), direction: pageFlow.direction, progress: pageFlow.progress)
-                    .padding(.vertical, 22)
+                    // Going up, it sits below where page headers end (the
+                    // Calendar's month and buttons), not on top of them.
+                    .padding(.top, pageFlow.direction < 0 ? 112 : 0)
+                    .padding(.bottom, pageFlow.direction > 0 ? 22 : 0)
             }
         }
         .onAppear {
