@@ -23,6 +23,9 @@ struct ContentView: View {
 
     @Environment(AppStore.self) private var store
     @State private var selectedCourseId: String? = ContentView.homeRoute
+    /// Scrolling past the end of one of the four places moves to the next (`PageFlow`).
+    @State private var pageFlow = PageFlowTracker()
+    @State private var flowDirection = 1
     @State private var selectedDeckId: String?
     @State private var showingAddCourse = false
     @State private var showingUploadPicker = false
@@ -203,7 +206,48 @@ struct ContentView: View {
 
     private static let sidebarWidth: CGFloat = 248
 
+    /// The four places scroll into one another; a course keeps one identity
+    /// so switching inside it never fades.
+    private var currentPlace: String? {
+        let route = selectedCourseId ?? Self.homeRoute
+        return PageFlow.order.contains(route) ? route : nil
+    }
+
     private var detail: some View {
+        ZStack {
+            detailContent
+                .id(currentPlace ?? "course")
+                .transition(.pageFlow(direction: flowDirection))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .overlay(alignment: pageFlow.direction > 0 ? .bottom : .top) {
+            if pageFlow.progress > 0, let next = PageFlow.neighbor(of: currentPlace, pageFlow.direction) {
+                PageFlowHint(title: PageFlow.title(of: next), direction: pageFlow.direction, progress: pageFlow.progress)
+                    .padding(.vertical, 22)
+            }
+        }
+        .onAppear {
+            pageFlow.canGo = { direction in
+                guard let place = currentPlace else { return false }
+                // An exam opened from Study guides is its own page, not the hub.
+                if place == Self.studyGuideRoute, studyGuideTarget != nil { return false }
+                return PageFlow.neighbor(of: place, direction) != nil
+            }
+            pageFlow.pageMinX = { showsSidebar ? Self.sidebarWidth + 1 : 0 }
+            pageFlow.onFlip = { direction in
+                guard let next = PageFlow.neighbor(of: currentPlace, direction) else { return }
+                flowDirection = direction
+                withAnimation(Motion.isReduced ? Motion.fade : .smooth(duration: 0.55)) {
+                    selectedCourseId = next
+                }
+            }
+            pageFlow.start()
+        }
+        .onDisappear { pageFlow.stop() }
+    }
+
+    private var detailContent: some View {
         Group {
             if selectedCourseId == Self.homeRoute || selectedCourseId == nil {
                 HomeView(selectedCourseId: $selectedCourseId, selectedDeckId: $selectedDeckId)
