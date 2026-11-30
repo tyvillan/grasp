@@ -18,6 +18,7 @@ struct SidebarView: View {
     @State private var editingCourse: Course?
     @State private var deletingCourse: Course?
     @AppStorage("sidebarPastTermsOpen") private var pastTermsOpen = false
+    @AppStorage("sidebarArchivedOpen") private var archivedOpen = false
     @Namespace private var selection
     @State private var draggingCourseId: String?
     @State private var courseTargetId: String?
@@ -47,6 +48,7 @@ struct SidebarView: View {
                     }
 
                     pastTerms
+                    archived
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
@@ -55,6 +57,7 @@ struct SidebarView: View {
                 // `pastTermsOpen` is stored in defaults, which drops the
                 // surrounding `withAnimation`, so the list animates here.
                 .animation(Motion.glideInOut, value: pastTermsOpen)
+                .animation(Motion.glideInOut, value: archivedOpen)
             }
             .scrollIndicators(.never)
 
@@ -205,6 +208,48 @@ struct SidebarView: View {
                         ForEach(ordered(store.courses(inSemester: term.id), group: term.id)) { courseRow($0, group: term.id, in: store.courses(inSemester: term.id)) }
                     }
                 }
+                .transition(Motion.slide(from: .top, distance: 8))
+            }
+        }
+    }
+}
+
+extension SidebarView {
+    /// Archived courses behind one row under Past terms, so they stay one
+    /// click away without crowding the term lists. A selected archived
+    /// course keeps it open; its menu has Unarchive.
+    @ViewBuilder
+    var archived: some View {
+        let courses = store.archivedCourses
+        if !courses.isEmpty {
+            let open = archivedOpen || courses.contains { $0.id == selectedCourseId }
+            Button {
+                withAnimation(Motion.snappy) { archivedOpen.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.graspUI(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    Text("Archived")
+                    Spacer(minLength: 6)
+                    Text("\(courses.count) course\(courses.count == 1 ? "" : "s")")
+                        .monospacedDigit()
+                }
+                .font(.graspUI(size: 13))
+                .foregroundStyle(GRASPColor.textTertiary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, store.pastTerms.isEmpty ? 18 : 0)
+            .accessibilityLabel(open ? "Hide archived courses" : "Show archived courses, \(courses.count)")
+
+            if open {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(ordered(courses, group: "archived")) { courseRow($0, group: "archived", in: courses) }
+                }
+                .padding(.top, 4)
                 .transition(Motion.slide(from: .top, distance: 8))
             }
         }
