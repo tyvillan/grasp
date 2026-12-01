@@ -64,7 +64,12 @@ extension OllamaGenerator {
         \(style)
 
         Kinds:
-        - multipleChoice: four options A) to D), exactly one correct. ANSWER is the correct letter.
+        - multipleChoice: four options A) to D), exactly one correct. ANSWER is the correct letter. Make the \
+        student apply an idea to the case in the PROMPT, not recall a definition. Write all four options in the same \
+        form and about the same length: the correct one must not be the longest, the most detailed or the only \
+        qualified one. Each wrong option is a mistake a student who half-knows the idea would really make (the \
+        common misconception, a wrong step in the reasoning, the right idea applied to the wrong case), never an \
+        obviously silly option.
         - number: the answer is one number. ANSWER is that number only (a fraction like 3/4 is fine); put its unit, \
         if any, in UNIT. SCRIPT is a short Python 3 program, standard library only (fractions, math), with no input, \
         that works the answer out from the problem's own numbers and prints just the number.
