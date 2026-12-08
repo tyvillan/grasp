@@ -21,10 +21,13 @@ struct BuildProgram: Codable, Identifiable, Equatable {
     var question: String
     var given: String
     var steps: [Step]
+    /// True for a written answer in sentences, not a program.
+    var prose: Bool?
+    var isProse: Bool { prose == true }
     /// The saved row's id; not part of the stored body.
     var id: String = ""
 
-    private enum CodingKeys: String, CodingKey { case num, order, title, question, given, steps }
+    private enum CodingKeys: String, CodingKey { case num, order, title, question, given, steps, prose }
 
     static func decode(_ body: String, id: String) -> BuildProgram? {
         guard var program = try? JSONDecoder().decode(BuildProgram.self, from: Data(body.utf8)),
@@ -104,7 +107,7 @@ struct BuildProgramList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Write each program one step at a time.")
+            Text("Build each answer one step at a time.")
                 .graspType(.meta)
                 .foregroundStyle(GRASPColor.textTertiary)
             ForEach(programs) { program in
@@ -140,6 +143,13 @@ struct BuildProgramList: View {
     }
 
     private func status(_ program: BuildProgram) -> String {
+        if program.isProse {
+            switch BuildResults.missed(program.id) {
+            case nil: return "Short answer"
+            case 0: return "Short answer. You had it last time."
+            default: return "Short answer. Missed last time."
+            }
+        }
         let steps = "\(program.steps.count) steps"
         switch BuildResults.missed(program.id) {
         case nil: return steps
@@ -166,7 +176,11 @@ struct BuildProgramView: View {
     @State private var solved = false
     @State private var missed: Set<Int> = []
 
-    private var mode: Mode { Mode(rawValue: modeName) ?? .pick }
+    /// A step with no choices can only be written.
+    private var mode: Mode {
+        if !finished, program.steps[step].wrong.isEmpty { return .type }
+        return Mode(rawValue: modeName) ?? .pick
+    }
     private var finished: Bool { step >= program.steps.count }
     #if os(iOS)
     private let codeFont = Font.system(size: 12, design: .monospaced)
@@ -202,7 +216,7 @@ struct BuildProgramView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(program.title).graspType(.rowTitle).foregroundStyle(GRASPColor.textPrimary)
-                    Text(finished ? "Finished" : "Step \(step + 1) of \(program.steps.count)")
+                    Text(finished ? "Finished" : program.isProse ? "Short answer" : "Step \(step + 1) of \(program.steps.count)")
                         .graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
                 }
                 Spacer(minLength: 12)
@@ -210,8 +224,10 @@ struct BuildProgramView: View {
                     .buttonStyle(GRASPQuietButton())
                     .keyboardShortcut(.cancelAction)
             }
-            ProgressView(value: Double(min(step, program.steps.count)), total: Double(program.steps.count))
-                .tint(GRASPColor.brand)
+            if !program.isProse {
+                ProgressView(value: Double(min(step, program.steps.count)), total: Double(program.steps.count))
+                    .tint(GRASPColor.brand)
+            }
         }
         .padding(16)
     }
@@ -224,27 +240,32 @@ struct BuildProgramView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             if !program.given.isEmpty {
-                DisclosureGroup("Class you are given") {
-                    code(program.given, fill: GRASPColor.inset)
+                if program.isProse {
+                    // The question is about this code, so it is always shown.
+                    code(program.given, fill: GRASPColor.inset, isCode: true)
+                } else {
+                    DisclosureGroup("Class you are given") {
+                        code(program.given, fill: GRASPColor.inset)
+                    }
+                    .graspType(.meta)
+                    .foregroundStyle(GRASPColor.textTertiary)
                 }
-                .graspType(.meta)
-                .foregroundStyle(GRASPColor.textTertiary)
             }
         }
     }
 
     private var codeSoFar: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Your program").graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
+            Text(program.isProse ? "Model answer" : "Your program").graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
             code(program.code(upTo: finished ? program.steps.count : step + (solved ? 1 : 0)), fill: GRASPColor.surface)
         }
     }
 
     /// Long lines wrap: on a phone, the difference between two choices is
     /// often at the end of the line.
-    private func code(_ text: String, fill: Color) -> some View {
+    private func code(_ text: String, fill: Color, isCode: Bool = false) -> some View {
         Text(text)
-            .font(codeFont)
+            .font(program.isProse && !isCode ? .graspUI(size: 14) : codeFont)
             .foregroundStyle(GRASPColor.textPrimary)
             .textSelection(.enabled)
             .multilineTextAlignment(.leading)
@@ -267,13 +288,15 @@ struct BuildProgramView: View {
                 .foregroundStyle(GRASPColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             if solved {
-                WhyBlock(text: current.why)
+                if !current.why.isEmpty { WhyBlock(text: current.why) }
                 Button(step + 1 == program.steps.count ? "Finish" : "Next step", action: advance)
                     .buttonStyle(GRASPProminentButton())
                     .keyboardShortcut(.defaultAction)
             } else {
-                GRASPSegmented(selection: Binding(get: { mode }, set: { modeName = $0.rawValue; comparing = false }),
-                               options: Mode.allCases.map { ($0, $0.rawValue) })
+                if !current.wrong.isEmpty {
+                    GRASPSegmented(selection: Binding(get: { mode }, set: { modeName = $0.rawValue; comparing = false }),
+                                   options: Mode.allCases.map { ($0, $0.rawValue) })
+                }
                 if mode == .pick { picker } else { typer }
             }
         }
@@ -298,21 +321,21 @@ struct BuildProgramView: View {
     private var typer: some View {
         VStack(alignment: .leading, spacing: 10) {
             TextEditor(text: $typed)
-                .font(codeFont)
+                .font(program.isProse ? .graspUI(size: 14) : codeFont)
                 .scrollContentBackground(.hidden)
-                .autocorrectionDisabled(true)
+                .autocorrectionDisabled(!program.isProse)
                 #if os(iOS)
-                .textInputAutocapitalization(.never)
+                .textInputAutocapitalization(program.isProse ? .sentences : .never)
                 #endif
                 .padding(6)
-                .frame(height: CGFloat(max(4, answer.components(separatedBy: "\n").count + 1)) * 18 + 16)
+                .frame(height: CGFloat(max(program.isProse ? 7 : 4, answer.components(separatedBy: "\n").count + 1)) * 18 + 16)
                 .background(RoundedRectangle(cornerRadius: 10).fill(GRASPColor.inset))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(GRASPColor.hairlineStrong))
             if comparing {
-                Text("Ours reads like this. Names and spacing can differ.")
+                Text(program.isProse ? "Ours reads like this. Your words can differ." : "Ours reads like this. Names and spacing can differ.")
                     .graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
                 code(answer, fill: GRASPColor.successSoft)
-                WhyBlock(text: current.why)
+                if !current.why.isEmpty { WhyBlock(text: current.why) }
                 HStack(spacing: 8) {
                     Button("I had it") { advance() }
                         .buttonStyle(GRASPProminentButton())
@@ -357,21 +380,22 @@ struct BuildProgramView: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(missed.isEmpty ? "Built with no misses." : "Missed \(missed.count) of \(program.steps.count) steps.")
+            Text(program.isProse ? (missed.isEmpty ? "You had it." : "Missed this one.")
+                 : missed.isEmpty ? "Built with no misses." : "Missed \(missed.count) of \(program.steps.count) steps.")
                 .graspType(.title)
                 .foregroundStyle(missed.isEmpty ? GRASPColor.success : GRASPColor.textPrimary)
-            ForEach(missed.sorted(), id: \.self) { index in
+            ForEach(program.isProse ? [] : missed.sorted(), id: \.self) { index in
                 Text("Step \(index + 1): \(program.steps[index].why)")
                     .graspType(.body)
                     .foregroundStyle(GRASPColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Now write the whole program on paper, without looking.")
+            Text("Now write the whole \(program.isProse ? "answer" : "program") on paper, without looking.")
                 .graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
             HStack(spacing: 8) {
                 Button("Done") { dismiss() }
                     .buttonStyle(GRASPProminentButton())
-                Button("Build again") { step = 0; missed = []; deal() }
+                Button(program.isProse ? "Try again" : "Build again") { step = 0; missed = []; deal() }
                     .buttonStyle(GRASPQuietButton())
             }
         }

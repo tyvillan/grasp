@@ -27,4 +27,10 @@ struct BuildProgramTests {
         #expect(!BuildProgram.matches("intx;", "int x;"))
         #expect(!BuildProgram.matches("if (a = b)", "if (a == b)"))
     }
+
+    @Test func proseIsOptional() throws {
+        #expect(try #require(BuildProgram.decode(body, id: "a")).isProse == false)
+        let written = body.replacingOccurrences(of: #""num""#, with: #""prose":true,"num""#)
+        #expect(try #require(BuildProgram.decode(written, id: "b")).isProse)
+    }
 }
