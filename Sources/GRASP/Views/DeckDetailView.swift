@@ -54,6 +54,8 @@ struct DeckDetailView: View {
     /// `store.revision` change, which is what keeps the "All Cards" master
     /// category current as decks (not just cards) come and go.
     @State private var scopeDeckIds: [String] = []
+    /// Programs to build step by step; a deck that has any shows only those.
+    @State private var buildPrograms: [BuildProgram] = []
     @State private var cards: [Card] = []
     @State private var editingCard: Card?
     @State private var viewingMaterialId: String?
@@ -403,7 +405,28 @@ struct DeckDetailView: View {
         }
     }
 
-    var body: some View {
+    /// A deck of programs: their list, with none of the card tools.
+    private var buildPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(deckName)
+                    .font(.graspDisplay(30))
+                    .tracking(-0.6)
+                    .foregroundStyle(GRASPColor.textPrimary)
+                BuildProgramList(programs: buildPrograms)
+            }
+            .padding(18)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var deckContent: some View {
+        if buildPrograms.isEmpty { cardDeckContent } else { buildPage }
+    }
+
+    private var cardDeckContent: some View {
         VStack(spacing: 0) {
             deckHeader
             // Card generation has its own strip, at the top of the list.
@@ -442,6 +465,10 @@ struct DeckDetailView: View {
                 }
             }
         }
+    }
+
+    var body: some View {
+        deckContent
         .background(GRASPColor.canvas)
         .navigationTitle(deckName)
         .onChange(of: contentTab) { isSelectingQuestions = false }
@@ -1872,6 +1899,7 @@ struct DeckDetailView: View {
             // added or removed already is.
             scopeDeckIds = store.deckIds(in: scope)
         }
+        if case .deck(let id) = scope { buildPrograms = store.buildPrograms(inDeck: id) } else { buildPrograms = [] }
         cards = (try? store.cards(inDecks: scopeDeckIds)) ?? []
         reviewNotes = CardQuality.reviewNotes(for: cards)
         learnLevels = (try? store.learnLevels(forDecks: scopeDeckIds)) ?? [:]

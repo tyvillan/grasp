@@ -22,6 +22,8 @@ struct DeckScreen: View {
     /// DEBUG screenshots only: the Add menu's items in a popover (see `DebugLaunch.showAddMenu`).
     @State private var showingAddItemsPreview = false
     @State private var cards: [Card] = []
+    /// Programs to build step by step; a deck that has any shows only those.
+    @State private var buildPrograms: [BuildProgram] = []
     @State private var dueCount = 0
     @State private var studying = false
     @State private var learning = false
@@ -144,7 +146,11 @@ struct DeckScreen: View {
                 }
                 .graspSection()
             }
-            if showsEmptyDeck {
+            if !buildPrograms.isEmpty {
+                Section { BuildProgramList(programs: buildPrograms.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }) }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            } else if showsEmptyDeck {
                 // A deck with no cards: one action and a quiet way out, no
                 // study buttons, tabs, filters or counts.
                 Section { emptyDeck }
@@ -200,7 +206,7 @@ struct DeckScreen: View {
         .tutorialTrailingBarTarget(.addMenu, width: 150)
         .navigationTitle(route.name)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: tab == .questions ? "Search questions" : "Search cards")
+        .searchable(text: $query, prompt: !buildPrograms.isEmpty ? "Search programs" : tab == .questions ? "Search questions" : "Search cards")
         .onChange(of: tab) { _, new in UserDefaults.standard.set(new.rawValue, forKey: "deckContentTab") }
         // Which screen this is, in plain words, for the feedback sheet.
         .onAppear { noteFeedbackScreen() }
@@ -640,6 +646,7 @@ struct DeckScreen: View {
 
     private func load() {
         let ids = deckIds
+        if case .deck(let id) = route.scope { buildPrograms = store.buildPrograms(inDeck: id) }
         cards = (try? store.cards(inDecks: ids)) ?? []
         reviewNotes = CardQuality.reviewNotes(for: cards)
         learnLevels = (try? store.learnLevels(forDecks: ids)) ?? [:]
