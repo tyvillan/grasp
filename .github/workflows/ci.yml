@@ -42,7 +42,7 @@ jobs:
         run: swift test 2>&1 | tee swift-test.log
       - name: Keep the test log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: swift-test-log
           path: swift-test.log
@@ -97,6 +97,10 @@ jobs:
       - name: Core tests
         shell: pwsh
         run: |
+          # grasp.cmd starts Windows PowerShell 5.1. From this pwsh step it would
+          # inherit PowerShell 7's module path, and 5.1 then can't load its own
+          # modules (Get-FileHash goes missing). A normal shell has no such mix.
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
           scripts\windows\grasp.cmd test 2>&1 | Tee-Object -FilePath windows-test.log
           $code = $LASTEXITCODE
           if ($code -ne 0) {
@@ -108,7 +112,7 @@ jobs:
           exit $code
       - name: Keep the test log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: windows-test-log
           path: windows-test.log
