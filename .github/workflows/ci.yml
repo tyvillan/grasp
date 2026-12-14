@@ -111,7 +111,9 @@ jobs:
             # summary page as well as in the log.
             $errors = Select-String -Path windows-test.log -Pattern 'error[: ]|fatal|failed' -CaseSensitive:$false |
               Select-Object -First 30 | ForEach-Object { $_.Line.Trim() }
-            $tail = (@($errors) + '...' + (Get-Content windows-test.log -Tail 8)) -join '%0A'
+            $version = (swift --version 2>&1 | Select-Object -First 1)
+            $head = 'exit code ' + $code + (' (0x{0:X8})' -f $code) + ', ' + $version
+            $tail = (@($head) + @($errors) + '...' + (Get-Content windows-test.log -Tail 8)) -join '%0A'
             Write-Output "::error title=windows-core failed::$tail"
           }
           exit $code
