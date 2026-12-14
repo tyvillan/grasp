@@ -25,7 +25,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Toolchain
         run: |
           xcodebuild -version
@@ -51,7 +51,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Cache SwiftPM
         uses: actions/cache@v4
         with:
@@ -70,7 +70,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build GRASPiOS for the simulator, unsigned
         run: |
           xcodebuild build \
@@ -88,12 +88,27 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Swift
         uses: compnerd/gha-setup-swift@main
         with:
-          branch: swift-6.2.1-release
-          tag: 6.2.1-RELEASE
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
       - name: Core tests
         shell: pwsh
-        run: scripts\windows\grasp.cmd test
+        run: |
+          scripts\windows\grasp.cmd test 2>&1 | Tee-Object -FilePath windows-test.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            # The tail as an annotation, so the reason shows on the run's
+            # summary page as well as in the log.
+            $tail = (Get-Content windows-test.log -Tail 25) -join '%0A'
+            Write-Output "::error title=windows-core failed::$tail"
+          }
+          exit $code
+      - name: Keep the test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-log
+          path: windows-test.log
