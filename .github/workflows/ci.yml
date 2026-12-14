@@ -109,7 +109,9 @@ jobs:
           if ($code -ne 0) {
             # The tail as an annotation, so the reason shows on the run's
             # summary page as well as in the log.
-            $tail = (Get-Content windows-test.log -Tail 25) -join '%0A'
+            $errors = Select-String -Path windows-test.log -Pattern 'error[: ]|fatal|failed' -CaseSensitive:$false |
+              Select-Object -First 30 | ForEach-Object { $_.Line.Trim() }
+            $tail = (@($errors) + '...' + (Get-Content windows-test.log -Tail 8)) -join '%0A'
             Write-Output "::error title=windows-core failed::$tail"
           }
           exit $code
