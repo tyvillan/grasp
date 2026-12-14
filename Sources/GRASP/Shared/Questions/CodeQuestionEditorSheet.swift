@@ -3,14 +3,19 @@ import GRASPCore
 
 /// What the code question editor changes, kept apart from the view so it can
 /// be tested: the text fields in, a checked `CodeQuestion` out.
+///
+/// Each accepted answer and each wrong choice is its own entry, so one that
+/// runs over several lines (a printed output, a loop) stays whole.
 struct CodeQuestionDraft: Equatable {
     var prompt: String
     var code: String
-    /// One entry per blank: the accepted answers, one per line, the first shown as the answer.
-    var blanks: [String]
+    /// One entry per blank: its accepted answers, the first shown as the answer.
+    /// Can run longer than the code's blanks while the code is being typed,
+    /// so a marker deleted and retyped keeps its answers; the extra are not saved.
+    var blanks: [[String]]
     var choiceBlank: Int
-    /// Wrong choices, one per line: wrong fills for a blank, or wrong outputs.
-    var wrong: String
+    /// Wrong choices: wrong fills for a blank, or wrong outputs.
+    var wrong: [String]
     var expected: String
     var explanation: String
     let original: CodeQuestion
@@ -20,15 +25,27 @@ struct CodeQuestionDraft: Equatable {
         original = q
         prompt = q.prompt
         code = q.code
-        blanks = (q.blanks ?? []).map { $0.joined(separator: "\n") }
+        blanks = q.blanks ?? []
         choiceBlank = q.choiceBlank ?? 1
-        wrong = (q.choices ?? []).joined(separator: "\n")
+        wrong = q.choices ?? []
         expected = q.expectedOutput ?? ""
         explanation = q.explanation ?? ""
+        if isBlanks {
+            fitBlanks()
+            choiceBlank = min(choiceBlank, max(blanks.count, 1))
+        }
     }
 
-    static func lines(_ text: String) -> [String] {
-        text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    /// The entries that say something, each without blank lines around it.
+    static func entries(_ items: [String]) -> [String] {
+        items.map { $0.trimmingCharacters(in: .newlines) }
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// How two entries are compared. Capitals count: code and output are
+    /// both case-sensitive, so "Hello" and "hello" are different choices.
+    private static func same(_ a: String) -> String {
+        a.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The blank numbers written in the code, in order of appearance.
@@ -40,19 +57,23 @@ struct CodeQuestionDraft: Equatable {
 
     var isBlanks: Bool { original.kind == .codeBlanks }
     var blankCount: Int { Set(Self.markers(in: code)).max() ?? 0 }
+    /// The blanks the code has, which are the ones saved.
+    var activeBlanks: [[String]] { Array(blanks.prefix(blankCount)) }
 
-    /// Makes `blanks` as long as the code's markers say.
+    /// Makes sure every blank in the code has an entry. Never drops one, and
+    /// leaves the multiple-choice blank alone, so a marker deleted and retyped
+    /// loses nothing.
     mutating func fitBlanks() {
         let n = blankCount
-        if blanks.count < n { blanks += Array(repeating: "", count: n - blanks.count) }
-        if blanks.count > n { blanks = Array(blanks.prefix(n)) }
-        choiceBlank = min(max(choiceBlank, 1), max(n, 1))
+        if blanks.count < n { blanks += Array(repeating: [""], count: n - blanks.count) }
+        choiceBlank = max(choiceBlank, 1)
     }
 
     /// The program with each blank's first answer written in.
     var filled: String {
-        CodeQuestion.fill(code) { n in
-            n >= 1 && n <= blanks.count ? (Self.lines(blanks[n - 1]).first ?? "___") : "___"
+        let shown = activeBlanks
+        return CodeQuestion.fill(code) { n in
+            n >= 1 && n <= shown.count ? (Self.entries(shown[n - 1]).first ?? "___") : "___"
         }
     }
 
@@ -60,21 +81,27 @@ struct CodeQuestionDraft: Equatable {
     var problem: String? {
         if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write what the question asks." }
         if code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "The program is empty." }
-        let wrongs = Self.lines(wrong)
+        let wrongs = Self.entries(wrong)
         if isBlanks {
             let marks = Self.markers(in: code)
             let n = Set(marks).max() ?? 0
             if n == 0 { return "Put at least one blank in the program, written [[1]]." }
             if Set(marks) != Set(1...n) { return "Number the blanks [[1]], [[2]] and so on, with none missing." }
             if marks.count != Set(marks).count { return "Each blank number can be used only once." }
-            for (i, text) in blanks.enumerated() where Self.lines(text).isEmpty { return "Blank \(i + 1) needs an answer." }
-            let right = Set(Self.lines(blanks[choiceBlank - 1]).map { $0.lowercased() })
-            if wrongs.contains(where: { right.contains($0.lowercased()) }) { return "A wrong choice is also a right answer for blank \(choiceBlank)." }
+            let active = activeBlanks
+            if active.count < n { return "Blank \(active.count + 1) needs an answer." }
+            for (i, answers) in active.enumerated() where Self.entries(answers).isEmpty { return "Blank \(i + 1) needs an answer." }
+            guard active.indices.contains(choiceBlank - 1) else { return "Pick which blank is asked as multiple choice." }
+            let right = Set(Self.entries(active[choiceBlank - 1]).map(Self.same))
+            if wrongs.contains(where: { right.contains(Self.same($0)) }) { return "A wrong choice is also a right answer for blank \(choiceBlank)." }
         } else {
             if expected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write what it prints." }
-            let right = expected.trimmingCharacters(in: .whitespacesAndNewlines)
-            if wrongs.contains(right) { return "A wrong choice is the same as the right output." }
+            let right = CodeAnswerGrading.normalizedOutput(expected)
+            if wrongs.contains(where: { CodeAnswerGrading.normalizedOutput($0) == right }) {
+                return "A wrong choice is the same as the right output."
+            }
         }
+        if Set(wrongs.map(Self.same)).count < wrongs.count { return "Two wrong choices are the same." }
         return nil
     }
 
@@ -85,11 +112,13 @@ struct CodeQuestionDraft: Equatable {
         q.code = code.trimmingCharacters(in: .newlines)
         let why = explanation.trimmingCharacters(in: .whitespacesAndNewlines)
         q.explanation = why.isEmpty ? nil : why
-        let wrongs = Self.lines(wrong)
-        q.choices = wrongs.isEmpty ? nil : wrongs
+        let wrongs = Self.entries(wrong)
+        // No choices is saved the way it was found, empty or absent.
+        q.choices = wrongs.isEmpty ? (original.choices?.isEmpty == true ? [] : nil) : wrongs
         if isBlanks {
-            q.blanks = blanks.map(Self.lines)
-            q.choiceBlank = choiceBlank
+            q.blanks = activeBlanks.map(Self.entries)
+            // A question that was typed only stays that way until it gets choices.
+            q.choiceBlank = original.choiceBlank == nil && wrongs.isEmpty ? nil : choiceBlank
         } else {
             q.expectedOutput = expected.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -162,35 +191,21 @@ struct CodeQuestionEditorSheet: View {
                     .onChange(of: d.wrappedValue.code) { d.wrappedValue.fitBlanks() }
             }
             if d.wrappedValue.isBlanks {
-                ForEach(d.wrappedValue.blanks.indices, id: \.self) { i in
-                    VStack(alignment: .leading, spacing: 6) {
-                        FieldLabel("Blank \(i + 1): answers that count (one per line, the first is shown)")
-                        TextEditor(text: d.blanks[i])
-                            .font(codeFont)
-                            .autocorrectionDisabled(true)
-                            #if os(iOS)
-                            .textInputAutocapitalization(.never)
-                            #endif
-                            .graspEditorChrome(minHeight: 44)
+                ForEach(0..<d.wrappedValue.blankCount, id: \.self) { i in
+                    if i < d.wrappedValue.blanks.count {
+                        EntryList(label: "Blank \(i + 1): answers that count (the first is shown)",
+                                  addLabel: "Add another answer", items: d.blanks[i], font: codeFont)
                     }
                 }
-                if d.wrappedValue.blanks.count > 1 {
+                if d.wrappedValue.blankCount > 1 {
                     VStack(alignment: .leading, spacing: 6) {
                         FieldLabel("Which blank is asked as multiple choice")
                         GRASPPicker(selection: d.choiceBlank,
-                                    options: (1...d.wrappedValue.blanks.count).map { ($0, "Blank \($0)") })
+                                    options: (1...d.wrappedValue.blankCount).map { ($0, "Blank \($0)") })
                     }
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    FieldLabel("Wrong choices for blank \(d.wrappedValue.choiceBlank) (one per line)")
-                    TextEditor(text: d.wrong)
-                        .font(codeFont)
-                        .autocorrectionDisabled(true)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .graspEditorChrome(minHeight: 60)
-                }
+                EntryList(label: "Wrong choices for blank \(d.wrappedValue.choiceBlank)",
+                          addLabel: "Add a wrong choice", items: d.wrong, font: codeFont)
                 VStack(alignment: .leading, spacing: 6) {
                     FieldLabel("With the answers filled in")
                     Text(d.wrappedValue.filled)
@@ -212,12 +227,7 @@ struct CodeQuestionEditorSheet: View {
                 }
             }
             if !d.wrappedValue.isBlanks {
-                VStack(alignment: .leading, spacing: 6) {
-                    FieldLabel("Wrong outputs (one per line)")
-                    TextEditor(text: d.wrong)
-                        .font(codeFont)
-                        .graspEditorChrome(minHeight: 60)
-                }
+                EntryList(label: "Wrong outputs", addLabel: "Add a wrong output", items: d.wrong, font: codeFont)
             }
             VStack(alignment: .leading, spacing: 6) {
                 FieldLabel("Why (optional)")
@@ -234,6 +244,43 @@ struct CodeQuestionEditorSheet: View {
             dismiss()
         } catch {
             saveError = PlainError.message(error, couldnt: "save the question")
+        }
+    }
+}
+
+/// A list of short code entries, each its own box so it can run over
+/// several lines, with a button to add one and one to remove each.
+private struct EntryList: View {
+    let label: String
+    let addLabel: String
+    @Binding var items: [String]
+    let font: Font
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            FieldLabel(label)
+            ForEach(items.indices, id: \.self) { i in
+                HStack(alignment: .top, spacing: 8) {
+                    TextEditor(text: Binding(get: { i < items.count ? items[i] : "" },
+                                             set: { if i < items.count { items[i] = $0 } }))
+                        .font(font)
+                        .autocorrectionDisabled(true)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .graspEditorChrome(minHeight: 40)
+                    Button {
+                        items.remove(at: i)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(GRASPColor.textTertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 10)
+                    .accessibilityLabel("Remove")
+                }
+            }
+            Button(addLabel) { items.append("") }
+                .buttonStyle(GRASPQuietButton())
         }
     }
 }
