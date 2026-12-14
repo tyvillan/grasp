@@ -153,6 +153,11 @@ struct HomeView: View {
         .graspCard(padding: 28)
         .contentShape(RoundedRectangle(cornerRadius: GRASPRadius.card))
         .onTapGesture { if let exam = nextExam { study(exam) } }
+        // VoiceOver reads the card as one thing and can open it like a tap.
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(nextExam == nil ? [] : .isButton)
+        .accessibilityHint(nextExam == nil ? "" : "Studies the decks for this exam")
+        .accessibilityAction { if let exam = nextExam { study(exam) } }
         .revealOnAppear(index: 0)
     }
 
@@ -311,7 +316,7 @@ struct HomeView: View {
             if dailyGoal > 0 {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressBar(value: min(streak.reviewsToday, dailyGoal), total: dailyGoal,
-                                tint: GRASPColor.textPrimary.opacity(0.55))
+                                tint: GRASPColor.textPrimary.opacity(0.55), spokenLabel: "Daily goal")
                     Text(streak.reviewsToday >= dailyGoal
                          ? "Daily goal of \(dailyGoal) cards reached"
                          : "\(dailyGoal - streak.reviewsToday) more to reach today's goal of \(dailyGoal)")
@@ -406,7 +411,7 @@ struct HomeView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 7) {
-                ProgressBar(value: deck.reviewedCount, total: deck.cardCount)
+                ProgressBar(value: deck.reviewedCount, total: deck.cardCount, spokenLabel: "Cards reviewed")
                 Text("\(deck.reviewedCount) of \(deck.cardCount) cards reviewed")
                     .graspType(.meta)
                     .foregroundStyle(GRASPColor.textTertiary)

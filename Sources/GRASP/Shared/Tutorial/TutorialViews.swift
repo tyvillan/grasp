@@ -279,7 +279,7 @@ private struct CoachCard: View {
 
             if let ai = step.aiLine {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: AIGlyph.symbol)
+                    AIGlyph.image
                         .font(.graspUI(size: 12, weight: .semibold))
                         .foregroundStyle(GRASPColor.accent)
                         .accessibilityHidden(true)

@@ -99,7 +99,7 @@ struct LearnRoundView: View {
                 Button {
                     dismiss()
                 } label: {
-                    Image(systemName: "xmark")
+                    Image(systemName: "xmark").accessibilityLabel("Leave this round")
                         .font(.graspUI(size: 11, weight: .semibold))
                         .foregroundStyle(GRASPColor.textSecondary)
                         .frame(width: 22, height: 22)
@@ -427,6 +427,8 @@ struct LearnRoundView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isAnswered)
+                .choiceSpeech(position: index, text: choice, selected: selectedChoice,
+                              correct: question.correctAnswer, answered: isAnswered)
             }
         }
         .frame(maxWidth: 560)

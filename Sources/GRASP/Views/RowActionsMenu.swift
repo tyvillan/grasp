@@ -16,7 +16,7 @@ private struct HoverActionsModifier<Actions: View>: ViewModifier {
         Menu {
             actions()
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "ellipsis").accessibilityLabel("More actions")
                 .font(.graspUI(size: 12, weight: .bold))
                 .foregroundStyle(GRASPColor.textSecondary)
                 .frame(width: 26, height: 26)

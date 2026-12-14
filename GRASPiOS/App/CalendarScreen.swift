@@ -113,24 +113,37 @@ private struct EventRow: View {
         }
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var time: String? {
+        event.isAllDay ? nil : event.startsAt.formatted(date: .omitted, time: .shortened)
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .foregroundStyle(event.kind == .study ? GRASPColor.success : GRASPColor.accent)
                 .frame(width: 24)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(event.title).graspType(.rowTitle).foregroundStyle(GRASPColor.textPrimary).lineLimit(2)
+                Text(event.title).graspType(.rowTitle).foregroundStyle(GRASPColor.textPrimary)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 Text([event.courseId.flatMap { store.courseName($0) }, event.kind.label].compactMap { $0 }
                         .joined(separator: " · "))
                     .graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
+                // At the accessibility sizes the time moves under the title,
+                // so the title keeps the row's width and words don't break.
+                if typeSize.isAccessibilitySize, let time {
+                    Text(time).graspType(.meta).foregroundStyle(GRASPColor.textSecondary)
+                }
             }
-            Spacer()
-            if !event.isAllDay {
-                Text(event.startsAt.formatted(date: .omitted, time: .shortened))
-                    .graspType(.meta).foregroundStyle(GRASPColor.textSecondary)
+            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize, let time {
+                Text(time).graspType(.meta).foregroundStyle(GRASPColor.textSecondary)
             }
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

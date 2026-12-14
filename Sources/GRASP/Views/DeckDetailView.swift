@@ -295,7 +295,7 @@ struct DeckDetailView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Image(systemName: "arrow.up.arrow.down.circle")
+            Image(systemName: "arrow.up.arrow.down.circle").accessibilityLabel("Sort cards: \(cardSortOption.label)")
                 .font(.graspUI(size: 14))
                 .foregroundStyle(GRASPColor.textSecondary)
         }
@@ -823,7 +823,7 @@ struct DeckDetailView: View {
             if onCards { showingGenerateSheet = true } else { requestOverviewRewrite(.all) }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: AIGlyph.symbol)
+                AIGlyph.image
                     .font(.graspUI(size: 11, weight: .semibold))
                     .foregroundStyle(GRASPColor.accent)
                 if !isCompact {
@@ -1296,7 +1296,7 @@ struct DeckDetailView: View {
             Button {
                 additionFailure = nil
             } label: {
-                Image(systemName: "xmark")
+                Image(systemName: "xmark").accessibilityLabel("Dismiss")
                     .font(.graspUI(size: 11, weight: .semibold))
                     .foregroundStyle(GRASPColor.textTertiary)
                     .frame(width: 22, height: 22)
@@ -1340,7 +1340,7 @@ struct DeckDetailView: View {
                         generateFromCourse()
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: AIGlyph.symbol)
+                            AIGlyph.image
                                 .font(.graspUI(size: 17, weight: .semibold))
                             Text("Generate cards from your notes")
                                 .font(.graspUI(size: 16, weight: .semibold))
@@ -1402,7 +1402,7 @@ struct DeckDetailView: View {
                     }
                     .buttonStyle(GRASPQuietButton())
                     HStack(spacing: 6) {
-                        Image(systemName: AIGlyph.symbol).font(.graspUI(size: 10, weight: .semibold))
+                        AIGlyph.image.font(.graspUI(size: 10, weight: .semibold))
                         Text("Generate cards")
                     }
                     .font(.graspUI(size: 13.5, weight: .medium))
@@ -1499,7 +1499,7 @@ struct DeckDetailView: View {
         let written = DeckCardCounts.newCount(recent: recentAIIds, held: countHeldIds)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-            Image(systemName: AIGlyph.symbol)
+            AIGlyph.image
                 .font(.graspUI(size: 13, weight: .semibold))
                 .foregroundStyle(GRASPColor.accent)
                 .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
@@ -2091,7 +2091,7 @@ private struct GenerateCardsSheet: View {
                 dismiss()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: AIGlyph.symbol).font(.graspUI(size: 11, weight: .semibold))
+                    AIGlyph.image.font(.graspUI(size: 11, weight: .semibold))
                     Text("Generate cards")
                 }
             }
@@ -2155,7 +2155,7 @@ private struct CardPreviewPane: View {
                 .foregroundStyle(GRASPColor.textTertiary)
             Spacer(minLength: 8)
             Button(action: onClose) {
-                Image(systemName: "xmark")
+                Image(systemName: "xmark").accessibilityLabel("Close preview")
                     .font(.graspUI(size: 10, weight: .semibold))
                     .foregroundStyle(GRASPColor.textSecondary)
                     .frame(width: 20, height: 20)
@@ -2283,7 +2283,7 @@ private struct CardPreviewPane: View {
 
     private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Image(systemName: symbol).accessibilityLabel(help)
                 .font(.graspUI(size: 12))
                 .foregroundStyle(GRASPColor.textSecondary)
                 .frame(width: 26, height: 26)
@@ -2354,6 +2354,7 @@ private struct FilterPills: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .graspTypeCap()
             }
         }
         .padding(2)
@@ -2482,7 +2483,7 @@ private struct CardRow: View {
                     // wrote. Approving it takes the sparkle away; the
                     // "from <note>" line below stays.
                     if card.origin == .aiGenerated && card.status == .draft {
-                        Image(systemName: AIGlyph.symbol)
+                        AIGlyph.image
                             .font(.graspUI(size: 11, weight: .semibold))
                             .foregroundStyle(GRASPColor.accent)
                             .help("Written by the AI. Check it against your notes")
@@ -2565,7 +2566,7 @@ private struct CardRow: View {
                     Divider()
                     Button("Delete", role: .destructive, action: onDelete)
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis.circle").accessibilityLabel("More")
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -2597,7 +2598,7 @@ private struct CardRow: View {
     /// showing in the pane.
     private var previewButton: some View {
         Button(action: onPreview) {
-            Image(systemName: "eye")
+            Image(systemName: "eye").accessibilityLabel("Preview")
                 .font(.graspUI(size: 12))
                 .foregroundStyle(GRASPColor.textSecondary)
                 .frame(width: 24, height: 24)
@@ -2612,7 +2613,7 @@ private struct CardRow: View {
     @ViewBuilder private var approveButton: some View {
         if card.status == .draft {
             Button(action: onApprove) {
-                Image(systemName: "checkmark")
+                Image(systemName: "checkmark").accessibilityLabel("Approve")
                     .font(.graspUI(size: 11, weight: .semibold))
                     .foregroundStyle(GRASPColor.success)
                     .frame(width: 24, height: 24)

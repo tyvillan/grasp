@@ -54,7 +54,7 @@ struct SearchScreen: View {
                         .foregroundStyle(GRASPColor.textPrimary)
                     if !query.isEmpty {
                         Button { query = "" } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(GRASPColor.textTertiary)
+                            Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear search").foregroundStyle(GRASPColor.textTertiary)
                         }
                         .buttonStyle(.plain)
                     }

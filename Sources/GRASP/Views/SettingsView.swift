@@ -519,7 +519,7 @@ private struct AISettingsTab: View {
                     .foregroundStyle(GRASPColor.textSecondary)
             }
             ProgressBar(value: min(used, CloudProvider.estimatedRequestsPerDay), total: CloudProvider.estimatedRequestsPerDay,
-                        tint: GRASPColor.textPrimary.opacity(0.55), height: 5)
+                        tint: GRASPColor.textPrimary.opacity(0.55), height: 5, spokenLabel: "Cloud requests used today")
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Footnote("An estimate: Google sets each project's own limit, and resets it at midnight Pacific.")
                 Spacer(minLength: 0)

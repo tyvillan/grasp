@@ -234,7 +234,7 @@ struct StudyGuideHubView<Destination: View>: View {
             generatorRequest = GeneratorRequest(courseId: course.id, examId: entry.exam.id)
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: AIGlyph.symbol)
+                AIGlyph.image
                     .font(.graspUI(size: 11, weight: .semibold))
                     .foregroundStyle(GRASPColor.accent)
                 Text("Make a study guide")

@@ -379,6 +379,7 @@ struct QuestionsTab: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .graspTypeCap()
     }
 
     private func approve(_ question: TestQuestion) {
@@ -416,7 +417,7 @@ struct QuestionsTab: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Button { store.lastQuestionDraftRun = nil } label: {
-                    Image(systemName: "xmark").font(.graspUI(size: 10, weight: .bold))
+                    Image(systemName: "xmark").accessibilityLabel("Dismiss").font(.graspUI(size: 10, weight: .bold))
                 }
                 .buttonStyle(.plain).foregroundStyle(GRASPColor.textTertiary).help("Dismiss")
             }
@@ -699,6 +700,9 @@ private struct QuestionRow: View {
         .onTapGesture { if selecting { onToggle() } }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(selecting && isSelected ? .isSelected : [])
+        .accessibilityActions {
+            if selecting { Button(isSelected ? "Deselect" : "Select", action: onToggle) }
+        }
     }
 }
 
@@ -737,7 +741,7 @@ struct SourceBadge: View {
     var body: some View {
         HStack(spacing: 4) {
             if source == .ai {
-                Image(systemName: AIGlyph.symbol)
+                AIGlyph.image
                     .font(.graspUI(size: 9, weight: .semibold))
                     .foregroundStyle(GRASPColor.accent)
             }

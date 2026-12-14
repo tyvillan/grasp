@@ -81,7 +81,7 @@ struct GenerateStudyGuideSheet: View {
                 dismiss()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: AIGlyph.symbol).font(.graspUI(size: 11, weight: .semibold))
+                    AIGlyph.image.font(.graspUI(size: 11, weight: .semibold))
                     Text("Write guide")
                 }
             }

@@ -158,6 +158,7 @@ struct DeckFilesSheet: View {
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { viewingMaterialId = file.id }
+        .accessibilityAction(named: "View note text") { viewingMaterialId = file.id }
     }
 
     @ViewBuilder private var footer: some View {

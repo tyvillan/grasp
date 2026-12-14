@@ -361,7 +361,7 @@ struct TestSetupSheet: View {
                 get: { store.isAITestQuestionsEnabled }, set: { store.isAITestQuestionsEnabled = $0 }
             )) {
                 HStack(spacing: 6) {
-                    Image(systemName: AIGlyph.symbol)
+                    AIGlyph.image
                         .font(.graspUI(size: 11, weight: .semibold))
                         .foregroundStyle(GRASPColor.accent)
                     Text("Add fresh AI questions")
@@ -546,7 +546,7 @@ struct TestRunView: View {
             Button {
                 warningDismissed = true
             } label: {
-                Image(systemName: "xmark")
+                Image(systemName: "xmark").accessibilityLabel("Dismiss warning")
                     .font(.graspUI(size: 9, weight: .semibold))
                     .foregroundStyle(GRASPColor.textTertiary)
             }
@@ -563,7 +563,7 @@ struct TestRunView: View {
                 Button {
                     confirmingExit = true
                 } label: {
-                    Image(systemName: "xmark")
+                    Image(systemName: "xmark").accessibilityLabel("Leave the test")
                         .font(.graspUI(size: 11, weight: .semibold))
                         .foregroundStyle(GRASPColor.textSecondary)
                         .frame(width: 22, height: 22)
@@ -599,7 +599,7 @@ struct TestRunView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
 
-            ProgressBar(value: index, total: questions.count, height: 2)
+            ProgressBar(value: index, total: questions.count, height: 2, spokenLabel: "Test progress")
         }
     }
 
@@ -895,6 +895,8 @@ struct TestRunView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isAnswered)
+                .choiceSpeech(position: position, text: choice, selected: selectedChoice,
+                              correct: question.correctAnswer, answered: isAnswered)
             }
         }
         .frame(maxWidth: .infinity)
@@ -1066,7 +1068,8 @@ struct TestResultsView: View {
 
                 ProgressBar(
                     value: correct, total: total,
-                    tint: correct == total ? GRASPColor.success : GRASPColor.brand
+                    tint: correct == total ? GRASPColor.success : GRASPColor.brand,
+                    spokenLabel: "Score"
                 )
                 .frame(maxWidth: 260)
                 .padding(.top, 14)

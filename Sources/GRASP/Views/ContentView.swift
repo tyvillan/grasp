@@ -392,7 +392,7 @@ struct ContentView: View {
             Button("Add New Course…") { showingAddCourse = true }
             Button("Upload Document to Course…") { showingUploadPicker = true }
         } label: {
-            Image(systemName: "plus")
+            Image(systemName: "plus").accessibilityLabel("Add a course or upload a document")
                 .font(.graspUI(size: 14, weight: .medium))
                 .foregroundStyle(GRASPColor.textSecondary)
                 .frame(width: 32, height: 32)

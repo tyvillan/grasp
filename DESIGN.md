@@ -51,6 +51,54 @@ row title 14 medium, meta 12.5, eyebrow 12 semibold uppercase (+0.96 tracking),
 study prompt 26, prose 16, lede 19. Display sizes track about −0.02 em; digits are
 tabular wherever a number changes. Code is system monospaced.
 
+## Accessibility
+**Dynamic Type.** Every GRASP font scales on the iPhone. `graspDisplay` and
+`graspUI` use `.custom(name, size:, relativeTo:)`, and each `GRASPType` names the
+text style it grows with (`GRASPType.textStyle`: display, lesson title and numeral
+like `.largeTitle`, study prompt `.title`, prose H2 `.title2`, title and lede
+`.title3`, small numeral `.headline`, body, row title, prose, study answer and code
+`.body`, meta and eyebrow `.caption`). A raw size picks the nearest style
+(`Font.TextStyle.grasp(forSize:)`). At the default setting ("Large") every size is
+exactly the one in the Type section, so nothing moves there; the Mac has no
+Dynamic Type. Code (`.mono`, `.formula`) scales through a `ScaledMetric` inside
+`graspType`. Hero numerals of 60 pt and up (the countdowns) stay fixed, since they
+are already larger than any text size. Never write `.custom(name, fixedSize:)` in a
+view; a test fails if you do.
+
+**Caps.** Things with a fixed height or one line of pills stop growing at XXXL with
+`.graspTypeCap()` (`DynamicTypeSize.graspCap`): the iPhone tab bar, the widgets,
+`PreviewChip`, `GRASPSegmented`, filter pills, the streak pill and the iPhone deck's
+Study, Learn and Test pills. Bar items also get
+`.accessibilityShowsLargeContentViewer()`, so a long press shows the label large.
+Add a cap only where the layout truly cannot grow, and say why in a comment.
+Use `@ScaledMetric` for a padding or icon size that sits beside text and must keep
+pace with it.
+
+**VoiceOver.** Every control that acts has a spoken name: an icon-only button gets
+`.accessibilityLabel` (its `.help` text is a tooltip, not a label). Anything that acts
+on a tap is a `Button`; where a gesture has to stay (a draggable row, a card), it gets
+`.isButton` and an `.accessibilityAction` that does the same thing. Selected things
+carry `.isSelected`; progress bars read a percentage with `.updatesFrequently`; a
+disclosure says Expanded or Collapsed. The sparkle is `AIGlyph.image`, which reads
+"AI"; never draw `Image(systemName: AIGlyph.symbol)` (a test checks). Keyboard hints
+("Space", "1") are hidden from VoiceOver. Study: the flashcard is one element;
+activating it shows the answer without the flip and reads it, and Needs Review and
+I Know This are actions on the card. Learn and Test options read "Choice B: Paris",
+selected while picked, then "Your answer, wrong" or "Correct answer"
+(`ChoiceSpeech`).
+
+**Manual checks before a release** (iPhone with VoiceOver on, then at Larger Text
+XXL and AX3; Mac with VoiceOver):
+- Home: the next exam card reads as one item and opens; the streak reads "N day streak".
+- Deck: every toolbar icon has a name; filter pills say selected; card rows read their meter.
+- Study: reveal with a double tap, hear the answer, rate with the actions rotor; the
+  finish screen reads the final tallies.
+- Learn and Test: options read their letter and state; the progress bar reads a percent;
+  the close button says what it does.
+- Calendar: previous and next say week or month; the add button says "Add an event on this day".
+- At AX3: nothing is cut off mid word except capped items, which stop at XXXL; the tab
+  bar keeps its height and long press shows the label.
+
 ## Shape and depth
 Pill buttons (`Capsule`); cards 14 pt radius (`GRASPRadius.card`), rows and wells
 10 pt (`inner`). Depth is the surface ladder and 1 pt hairlines, not shadows. The

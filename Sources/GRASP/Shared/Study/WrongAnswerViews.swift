@@ -165,7 +165,7 @@ struct ExplainThisBlock: View {
     private func button(_ title: String) -> some View {
         Button { run() } label: {
             HStack(spacing: 6) {
-                Image(systemName: AIGlyph.symbol)
+                AIGlyph.image
                     .font(.graspUI(size: 11, weight: .semibold))
                     .foregroundStyle(GRASPColor.accent)
                 Text(title)

@@ -143,7 +143,7 @@ struct OverviewSectionsView: View {
                         OverviewExport.document(entries: [overview], title: overview.title)
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis.circle").accessibilityLabel("More")
                         .font(.graspUI(size: 13))
                 }
                 .borderlessMenu()

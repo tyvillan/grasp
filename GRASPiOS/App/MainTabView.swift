@@ -93,6 +93,10 @@ struct MainTabView: View {
                             .frame(height: 24)
                         Text(spec.title)
                             .font(.graspUI(size: 11, weight: selected ? .semibold : .medium))
+                            // Five labels share the width: one line, shrinking a
+                            // little at the largest sizes rather than breaking a word.
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
@@ -103,9 +107,12 @@ struct MainTabView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(spec.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                // The bar keeps its height; a long press shows the item large.
+                .accessibilityShowsLargeContentViewer()
                 .tutorialTarget(spec.id == "study" ? TutorialTarget.coursesTab : spec.id == "settings" ? .settingsTab : nil)
             }
         }
+        .graspTypeCap()
         .background(alignment: .top) { Rectangle().fill(GRASPColor.hairline).frame(height: 1) }
         .background(GRASPColor.surface.ignoresSafeArea(edges: .bottom))
     }

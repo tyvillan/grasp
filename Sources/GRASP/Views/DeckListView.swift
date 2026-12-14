@@ -208,7 +208,7 @@ struct DeckListView: View {
                     }
                 }
             } label: {
-                Image(systemName: "arrow.up.arrow.down.circle")
+                Image(systemName: "arrow.up.arrow.down.circle").accessibilityLabel("Sort decks: \(sortOption.label)")
                     .font(.graspUI(size: 14))
                     .foregroundStyle(GRASPColor.textSecondary)
             }
@@ -217,7 +217,7 @@ struct DeckListView: View {
             .fixedSize()
             .help("Sort decks: \(sortOption.label)")
             Button(action: onNewDeck) {
-                Image(systemName: "plus.circle")
+                Image(systemName: "plus.circle").accessibilityLabel("New deck")
                     .font(.graspUI(size: 15))
                     .foregroundStyle(GRASPColor.textSecondary)
             }

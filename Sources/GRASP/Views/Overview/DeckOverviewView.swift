@@ -378,7 +378,7 @@ struct DeckOverviewView: View {
     private func creditLine(_ overview: DeckOverview) -> some View {
         let notes = overview.entries.count
         return HStack(spacing: 6) {
-            Image(systemName: AIGlyph.symbol)
+            AIGlyph.image
                 .font(.graspUI(size: 10, weight: .semibold))
                 .foregroundStyle(GRASPColor.accent)
             // How many are out of date is the strip's to say, once.
@@ -412,7 +412,7 @@ struct DeckOverviewView: View {
                 prepare(missing.map(\.materialId))
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: AIGlyph.symbol)
+                    AIGlyph.image
                         .font(.graspUI(size: 11, weight: .semibold))
                         .foregroundStyle(GRASPColor.accent)
                     Text(missing.count == 1 ? "Write it" : "Write them")
@@ -445,7 +445,7 @@ struct DeckOverviewView: View {
                 prepare(stale.map(\.materialId))
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: AIGlyph.symbol)
+                    AIGlyph.image
                         .font(.graspUI(size: 11, weight: .semibold))
                         .foregroundStyle(GRASPColor.accent)
                     Text("Rewrite all")

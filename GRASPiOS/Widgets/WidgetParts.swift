@@ -5,9 +5,11 @@ import WidgetKit
 /// palette (Theme.swift is compiled into the extension).
 
 extension View {
-    /// The app's panel surface as the widget's background.
+    /// The app's panel surface as the widget's background. A widget's size is
+    /// fixed, so its text stops growing at XXXL (`graspTypeCap`).
     func graspWidgetBackground() -> some View {
-        containerBackground(for: .widget) { GRASPColor.surface }
+        graspTypeCap()
+            .containerBackground(for: .widget) { GRASPColor.surface }
     }
 }
 
@@ -50,7 +52,7 @@ struct GoalBar: View {
         let met = done >= goal
         VStack(alignment: .leading, spacing: 5) {
             ProgressBar(value: min(done, goal), total: max(goal, 1),
-                        tint: met ? GRASPColor.success : GRASPColor.accent, height: 6)
+                        tint: met ? GRASPColor.success : GRASPColor.accent, height: 6, spokenLabel: "Daily goal")
                 .widgetAccentable()
             Text(met ? "Goal met · \(done) today" : "\(done) of \(goal) today")
                 .graspType(.meta)

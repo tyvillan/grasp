@@ -57,7 +57,7 @@ struct AIProgressStrip: View {
                     .help(stopHelp)
                 }
             }
-            ProgressBar(value: Int((activity.fraction * 1000).rounded()), total: 1000)
+            ProgressBar(value: Int((activity.fraction * 1000).rounded()), total: 1000, spokenLabel: activity.headline)
             if let note = activity.snapshot.note {
                 Label(note, systemImage: "arrow.triangle.branch")
                     .graspType(.meta)

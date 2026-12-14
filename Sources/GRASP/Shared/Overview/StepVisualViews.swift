@@ -443,7 +443,7 @@ struct CodeSnippetView: View {
                 Button {
                     Clipboard.copy(snippet.code)
                 } label: {
-                    Image(systemName: "doc.on.doc").font(.graspUI(size: 11))
+                    Image(systemName: "doc.on.doc").accessibilityLabel("Copy code").font(.graspUI(size: 11))
                 }
                 .buttonStyle(.plain)
                 .help("Copy code")

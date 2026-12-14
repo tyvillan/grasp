@@ -375,7 +375,7 @@ struct DeckScreen: View {
             }
             .disabled(!store.isGeneratorAvailable || runningJob != nil)
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis.circle").accessibilityLabel("More")
         }
     }
 
@@ -498,7 +498,7 @@ struct DeckScreen: View {
                     Button("Retry") { addCards() }
                         .font(.graspUI(size: 13, weight: .semibold))
                         .disabled(!store.isGeneratorAvailable || runningJob != nil)
-                    Button { self.additionFailure = nil } label: { Image(systemName: "xmark") }
+                    Button { self.additionFailure = nil } label: { Image(systemName: "xmark").accessibilityLabel("Dismiss") }
                         .foregroundStyle(GRASPColor.textTertiary)
                 }
             }
@@ -729,7 +729,7 @@ struct DeckScreen: View {
     private var generatingStrip: some View {
         VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 10) {
-            Image(systemName: AIGlyph.symbol)
+            AIGlyph.image
                 .font(.graspUI(size: 13, weight: .semibold))
                 .foregroundStyle(GRASPColor.accent)
                 .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
@@ -762,7 +762,7 @@ struct DeckScreen: View {
             if hasFiles {
                 Button { generateFromCourse() } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: AIGlyph.symbol).foregroundStyle(GRASPColor.accent)
+                        AIGlyph.image.foregroundStyle(GRASPColor.accent)
                         Text("Generate cards from your notes").font(.graspUI(size: 15, weight: .semibold))
                     }
                     .padding(.horizontal, 16)
@@ -868,6 +868,7 @@ private struct StudyPill: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            // Three pills share one row at a fixed height, so their text stops at XXXL.
             .frame(height: 40)
             .foregroundStyle(style == .primary && isEnabled ? GRASPColor.ink : GRASPColor.textPrimary)
             .background {
@@ -882,6 +883,8 @@ private struct StudyPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .graspTypeCap()
+        .accessibilityShowsLargeContentViewer()
     }
 }
 
@@ -914,7 +917,7 @@ private struct CardRowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if card.origin == .aiGenerated && card.status == .draft {
-                        Image(systemName: AIGlyph.symbol)
+                        AIGlyph.image
                             .font(.graspUI(size: 11, weight: .semibold))
                             .foregroundStyle(GRASPColor.accent)
                     }

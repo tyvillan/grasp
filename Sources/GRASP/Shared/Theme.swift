@@ -178,17 +178,53 @@ enum GRASPFonts {
     }
 }
 
+extension Font.TextStyle {
+    /// The system text style a GRASP size scales with. Dynamic Type grows each
+    /// style by its own curve, so a 30 pt numeral grows like a large title and a
+    /// 12 pt caption like a caption. At the default setting ("Large") the font is
+    /// exactly the size asked for, so nothing moves there. The Mac has no
+    /// Dynamic Type, so this only matters on the iPhone.
+    static func grasp(forSize size: CGFloat) -> Font.TextStyle {
+        switch size {
+        case 28...: return .largeTitle
+        case 24..<28: return .title
+        case 20..<24: return .title2
+        case 18..<20: return .title3
+        case 16..<18: return .body
+        case 14..<16: return .body
+        case 13..<14: return .callout
+        case 12.5..<13: return .footnote
+        case 11.5..<12.5: return .caption
+        default: return .caption2
+        }
+    }
+}
+
 extension Font {
     /// Display type: Bricolage Grotesque. `heavy` is the 800 cut used for
-    /// heroes and titles; otherwise the 600.
-    static func graspDisplay(_ size: CGFloat, heavy: Bool = true) -> Font {
-        guard GRASPFonts.available else { return .system(size: size, weight: heavy ? .heavy : .semibold) }
-        return .custom(heavy ? GRASPFonts.displayExtraBold : GRASPFonts.displaySemiBold, fixedSize: size)
+    /// heroes and titles; otherwise the 600. Scales with Dynamic Type along
+    /// `relativeTo` (by default the text style nearest `size`).
+    static func graspDisplay(_ size: CGFloat, heavy: Bool = true, relativeTo style: Font.TextStyle? = nil) -> Font {
+        let name = heavy ? GRASPFonts.displayExtraBold : GRASPFonts.displaySemiBold
+        // Hero numerals (the 132 and 190 pt countdowns) are already bigger than
+        // any Dynamic Type size makes text, so they stay as drawn.
+        if size >= heroSize {
+            guard GRASPFonts.available else { return .system(size: size, weight: heavy ? .heavy : .semibold) }
+            return .custom(name, fixedSize: size)
+        }
+        let style = style ?? .grasp(forSize: size)
+        guard GRASPFonts.available else { return .system(style, weight: heavy ? .heavy : .semibold) }
+        return .custom(name, size: size, relativeTo: style)
     }
 
+    /// From this size up, display type does not follow Dynamic Type.
+    static let heroSize: CGFloat = 60
+
     /// UI and reading type: Instrument Sans at the nearest bundled weight.
-    static func graspUI(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        guard GRASPFonts.available else { return .system(size: size, weight: weight) }
+    /// Scales with Dynamic Type like `graspDisplay`.
+    static func graspUI(size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle? = nil) -> Font {
+        let style = style ?? .grasp(forSize: size)
+        guard GRASPFonts.available else { return .system(style, weight: weight) }
         let name: String
         switch weight {
         case .ultraLight, .thin, .light, .regular: name = GRASPFonts.bodyRegular
@@ -196,7 +232,7 @@ extension Font {
         case .semibold: name = GRASPFonts.bodySemiBold
         default: name = GRASPFonts.bodyBold
         }
-        return .custom(name, fixedSize: size)
+        return .custom(name, size: size, relativeTo: style)
     }
 
     // The system text styles, mapped onto the GRASP families so a view that
@@ -262,24 +298,56 @@ enum GRASPType {
     /// size: this is content, not an annotation of it.
     case formula
 
+    /// The size at the default text size ("Large"), in points.
+    var size: CGFloat {
+        switch self {
+        case .display: return 36
+        case .title: return 18
+        case .rowTitle: return 14
+        case .eyebrow: return 12
+        case .body: return 14
+        case .meta: return 12.5
+        case .numeral: return 30
+        case .numeralSmall: return 17
+        case .studyPrompt: return 26
+        case .studyAnswer: return 17
+        case .prose: return 16
+        case .lede: return 19
+        case .lessonTitle: return 32
+        case .proseH2: return 22
+        case .mono: return 14
+        case .formula: return 16
+        }
+    }
+
+    /// The system text style this one grows with under Dynamic Type. Screen
+    /// titles grow like a large title, reading text like body, labels like a
+    /// caption. Every case is listed so a new style has to choose.
+    var textStyle: Font.TextStyle {
+        switch self {
+        case .display, .lessonTitle, .numeral: return .largeTitle
+        case .studyPrompt: return .title
+        case .proseH2: return .title2
+        case .lede, .title: return .title3
+        case .numeralSmall: return .headline
+        case .rowTitle, .body, .studyAnswer, .prose, .mono, .formula: return .body
+        case .meta, .eyebrow: return .caption
+        }
+    }
+
     var font: Font {
         switch self {
-        case .display: return .graspDisplay(36)
-        case .title: return .graspDisplay(18, heavy: false)
-        case .rowTitle: return .graspUI(size: 14, weight: .medium)
-        case .eyebrow: return .graspUI(size: 12, weight: .semibold)
-        case .body: return .graspUI(size: 14)
-        case .meta: return .graspUI(size: 12.5)
-        case .numeral: return .graspDisplay(30).monospacedDigit()
-        case .numeralSmall: return .graspDisplay(17, heavy: false).monospacedDigit()
-        case .studyPrompt: return .graspUI(size: 26)
-        case .studyAnswer: return .graspUI(size: 17)
-        case .prose: return .graspUI(size: 16)
-        case .lede: return .graspUI(size: 19)
-        case .lessonTitle: return .graspDisplay(32)
-        case .proseH2: return .graspDisplay(22, heavy: false)
-        case .mono: return .system(size: 14, weight: .regular, design: .monospaced)
-        case .formula: return .system(size: 16, weight: .regular, design: .monospaced)
+        case .display, .lessonTitle: return .graspDisplay(size, relativeTo: textStyle)
+        case .title, .proseH2: return .graspDisplay(size, heavy: false, relativeTo: textStyle)
+        case .numeral: return .graspDisplay(size, relativeTo: textStyle).monospacedDigit()
+        case .numeralSmall: return .graspDisplay(size, heavy: false, relativeTo: textStyle).monospacedDigit()
+        case .rowTitle: return .graspUI(size: size, weight: .medium, relativeTo: textStyle)
+        case .eyebrow: return .graspUI(size: size, weight: .semibold, relativeTo: textStyle)
+        case .body, .meta, .studyPrompt, .studyAnswer, .prose, .lede:
+            return .graspUI(size: size, relativeTo: textStyle)
+        // SF Mono has no name to scale by, so `graspType` scales these with
+        // a ScaledMetric instead; this is the size at the default setting.
+        case .mono, .formula: return .graspMono(size)
         }
     }
 
@@ -326,7 +394,41 @@ enum GRASPType {
 
 extension View {
     func graspType(_ style: GRASPType) -> some View {
-        font(style.font)
+        modifier(GRASPTypeModifier(style: style))
+    }
+}
+
+extension View {
+    /// Stops text growing past XXXL, for places with a fixed height or width
+    /// that would break at the accessibility sizes: the iPhone tab bar, the
+    /// widgets, chips and segmented pills. Everything else grows all the way.
+    /// Pair it with `accessibilityShowsLargeContentViewer()` on bar items, so a
+    /// long press still shows the label large.
+    func graspTypeCap() -> some View {
+        dynamicTypeSize(...DynamicTypeSize.graspCap)
+    }
+}
+
+extension DynamicTypeSize {
+    /// The largest size capped controls follow (see `graspTypeCap()`).
+    static let graspCap = DynamicTypeSize.xxxLarge
+}
+
+/// Applies a `GRASPType`. The GRASP families scale by themselves; the
+/// monospaced styles scale here, through a ScaledMetric on the style's text
+/// style, so a `.dynamicTypeSize` cap above them still applies.
+private struct GRASPTypeModifier: ViewModifier {
+    let style: GRASPType
+    @ScaledMetric private var scaledSize: CGFloat
+
+    init(style: GRASPType) {
+        self.style = style
+        _scaledSize = ScaledMetric(wrappedValue: style.size, relativeTo: style.textStyle)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .font(style == .mono || style == .formula ? .graspMono(scaledSize) : style.font)
             .tracking(style.tracking)
             .lineSpacing(style.lineSpacing)
     }
@@ -346,6 +448,8 @@ extension Font {
     /// Companion to the two above, for the `AttributedString` run
     /// attributes the inline markdown renderer sets by hand -- a per-run
     /// attribute can't reach the `graspType` view modifier.
+    /// Fixed size: a per-run attribute can't follow Dynamic Type. Views get
+    /// scaled code through `.graspType(.mono)` / `.graspType(.formula)`.
     static func graspMono(_ size: CGFloat) -> Font {
         .system(size: size, weight: .regular, design: .monospaced)
     }

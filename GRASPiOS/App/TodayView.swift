@@ -116,6 +116,11 @@ struct TodayView: View {
             }
         }
         .onTapGesture { withAnimation(Motion.snappy) { showsAcronym = false } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("GRASP: " + words.joined(separator: ", "))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Hides this line")
+        .accessibilityAction { withAnimation(Motion.snappy) { showsAcronym = false } }
     }
 
     private func acronymWord(_ word: String) -> some View {
@@ -139,6 +144,11 @@ struct TodayView: View {
         .graspCard(padding: 22)
         .contentShape(RoundedRectangle(cornerRadius: GRASPRadius.card))
         .onTapGesture { if let exam = exams.first { open(exam) } }
+        // VoiceOver reads the card as one thing and can open it like a tap.
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(exams.isEmpty ? [] : .isButton)
+        .accessibilityHint(exams.isEmpty ? "" : "Opens this exam")
+        .accessibilityAction { if let exam = exams.first { open(exam) } }
         .revealOnAppear(index: 0)
     }
 
@@ -254,7 +264,7 @@ struct TodayView: View {
                     }
                     Image(systemName: "chevron.right").foregroundStyle(GRASPColor.textTertiary)
                 }
-                ProgressBar(value: deck.reviewedCount, total: deck.cardCount)
+                ProgressBar(value: deck.reviewedCount, total: deck.cardCount, spokenLabel: "Cards reviewed")
             }
             .graspCard(padding: 20)
         }

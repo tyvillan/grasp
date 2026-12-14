@@ -329,7 +329,7 @@ private struct ExamHeader: View {
                             Button(page.isPracticeSet ? "Delete This Practice Set" : "Remove from This Exam",
                                    role: .destructive) { onRemove(guide) }
                         } label: {
-                            Image(systemName: "ellipsis.circle")
+                            Image(systemName: "ellipsis.circle").accessibilityLabel("More")
                         }
                         .borderlessMenu()
                         .fixedSize()
@@ -433,11 +433,13 @@ private struct PartSection: View {
                         .font(.graspUI(size: 10, weight: .semibold))
                         .foregroundStyle(GRASPColor.textTertiary)
                         .frame(width: 12)
+                        .accessibilityHidden(true)
                     header
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             if !isOpen, !summary.isEmpty {
                 Text(summary).graspType(.meta).foregroundStyle(GRASPColor.textTertiary).padding(.leading, 22)
             }
