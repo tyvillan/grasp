@@ -92,8 +92,9 @@ jobs:
       - name: Install Swift
         uses: compnerd/gha-setup-swift@main
         with:
-          swift-version: swift-6.2.1-release
-          swift-build: 6.2.1-RELEASE
+          # The same Swift as the Mac (6.4.2).
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
       - name: Core tests
         shell: pwsh
         run: |
@@ -101,7 +102,9 @@ jobs:
           # inherit PowerShell 7's module path, and 5.1 then can't load its own
           # modules (Get-FileHash goes missing). A normal shell has no such mix.
           $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
-          scripts\windows\grasp.cmd test 2>&1 | Tee-Object -FilePath windows-test.log
+          # The runner's Visual Studio 18 STL asserts on any Clang older than 22;
+          # Microsoft's own switch lets swift-crypto's C++ build with Swift's Clang.
+          scripts\windows\grasp.cmd test -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH 2>&1 | Tee-Object -FilePath windows-test.log
           $code = $LASTEXITCODE
           if ($code -ne 0) {
             # The tail as an annotation, so the reason shows on the run's
