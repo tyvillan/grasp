@@ -92,9 +92,11 @@ jobs:
       - name: Install Swift
         uses: compnerd/gha-setup-swift@main
         with:
-          # The same Swift as the Mac (6.4.2).
-          swift-version: swift-6.4.2-release
-          swift-build: 6.4.2-RELEASE
+          # 6.2.1, the oldest Swift Package.swift accepts. 6.4.2 (the Mac's)
+          # dies on this runner with 0xC000001D, an illegal instruction, inside
+          # the toolchain itself before any GRASP code compiles.
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
       - name: Core tests
         shell: pwsh
         run: |
