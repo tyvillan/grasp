@@ -42,21 +42,21 @@ enum GRASPColor {
     /// the brand yellow on cream would fail contrast.
     static let accent = dynamic(light: 0x7A5900, dark: 0xFFD43B)
     static let accentSoft = dynamic(light: 0xFFF0B0, dark: 0x2E2912)
-    static let accentMuted = dynamic(light: 0xB08A1A, dark: 0xA08A35)
+    static let accentMuted = dynamic(light: 0xA48018, dark: 0xA08A35)
     static let success = dynamic(light: 0x14705E, dark: 0x5FC9B5)
     static let successSoft = dynamic(light: 0xDBEDE8, dark: 0x112824)
     /// A muted terracotta-red, reserved for a card's "Rejected" (suspended)
     /// state -- distinct from `accent` so pending and rejected never read
     /// as the same color at a glance.
-    static let rejected = dynamic(light: 0xB2453F, dark: 0xE08A83)
+    static let rejected = dynamic(light: 0xAB423D, dark: 0xE08A83)
     static let rejectedSoft = dynamic(light: 0xF5DEDA, dark: 0x2E1714)
 
     /// The brief's `cream` (dark) and ink (light).
     static let textPrimary = dynamic(light: 0x14160F, dark: 0xFFFCE1)
     static let textSecondary = dynamic(light: 0x4A4A3E, dark: 0xB9B7A5)
     /// The brief's `muted`. Never lighter than this for text: it is the
-    /// floor that still clears 4.5:1 on the canvas.
-    static let textTertiary = dynamic(light: 0x6A695B, dark: 0x8C8C7E)
+    /// floor that still clears 4.5:1 on the canvas and on every soft tint.
+    static let textTertiary = dynamic(light: 0x666558, dark: 0x919183)
 
     /// Retained under its original name so existing call sites keep
     /// meaning "the default edge" rather than having to pick a weight.

@@ -126,3 +126,63 @@ struct ReduceMotionTests {
         }
     }
 }
+
+/// Reads the palette straight from Theme.swift, so the contrast check sees
+/// exactly the hex values the app ships.
+@Suite("Contrast")
+struct ContrastTests {
+    typealias Pair = (light: UInt32, dark: UInt32)
+
+    static func palette() throws -> [String: Pair] {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: root.appendingPathComponent("Sources/GRASP/Shared/Theme.swift"), encoding: .utf8)
+        let pattern = try NSRegularExpression(pattern: #"static let (\w+) = dynamic\(light: 0x([0-9A-Fa-f]{6}), dark: 0x([0-9A-Fa-f]{6})\)"#)
+        var colors: [String: Pair] = [:]
+        for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            let part = { (i: Int) in String(text[Range(match.range(at: i), in: text)!]) }
+            colors[part(1)] = (UInt32(part(2), radix: 16)!, UInt32(part(3), radix: 16)!)
+        }
+        return colors
+    }
+
+    static func luminance(_ hex: UInt32) -> Double {
+        let channels = [16, 8, 0].map { Double((hex >> UInt32($0)) & 0xFF) / 255 }
+            .map { $0 <= 0.03928 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+    }
+
+    static func ratio(_ a: UInt32, _ b: UInt32) -> Double {
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    static let surfaces = ["canvas", "inset", "surface", "surfaceRaised"]
+    static let tints = ["accentSoft", "successSoft", "rejectedSoft"]
+
+    @Test("text colors clear 4.5:1 on every surface and soft tint, in both modes")
+    func textContrast() throws {
+        let colors = try Self.palette()
+        var failures: [String] = []
+        for text in ["textPrimary", "textSecondary", "textTertiary", "accent", "success", "rejected"] {
+            for background in Self.surfaces + Self.tints {
+                let (fg, bg) = (try #require(colors[text]), try #require(colors[background]))
+                for (mode, f, b) in [("light", fg.light, bg.light), ("dark", fg.dark, bg.dark)] where Self.ratio(f, b) < 4.5 {
+                    failures.append("\(text) on \(background), \(mode): \(Self.ratio(f, b))")
+                }
+            }
+        }
+        #expect(failures.isEmpty, "\(failures)")
+    }
+
+    @Test("accentMuted, a fill for progress and step dots, clears 3:1 on every surface")
+    func fillContrast() throws {
+        let colors = try Self.palette()
+        let fill = try #require(colors["accentMuted"])
+        for background in Self.surfaces {
+            let bg = try #require(colors[background])
+            #expect(Self.ratio(fill.light, bg.light) >= 3, "light on \(background)")
+            #expect(Self.ratio(fill.dark, bg.dark) >= 3, "dark on \(background)")
+        }
+    }
+}

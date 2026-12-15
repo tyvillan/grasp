@@ -23,17 +23,17 @@ enum GRASPColor {
     /// Yellow as text or an icon.
     static let accent = adaptive(light: 0x7A5900, dark: 0xFFD43B)
     static let accentSoft = adaptive(light: 0xFFF0B0, dark: 0x2E2912)
-    static let accentMuted = adaptive(light: 0xB08A1A, dark: 0xA08A35)
+    static let accentMuted = adaptive(light: 0xA48018, dark: 0xA08A35)
     static let success = adaptive(light: 0x14705E, dark: 0x5FC9B5)
     static let successSoft = adaptive(light: 0xDBEDE8, dark: 0x112824)
-    static let rejected = adaptive(light: 0xB2453F, dark: 0xE08A83)
+    static let rejected = adaptive(light: 0xAB423D, dark: 0xE08A83)
     static let rejectedSoft = adaptive(light: 0xF5DEDA, dark: 0x2E1714)
 
     /// Cream on dark, ink on light.
     static let textPrimary = adaptive(light: 0x14160F, dark: 0xFFFCE1)
     static let textSecondary = adaptive(light: 0x4A4A3E, dark: 0xB9B7A5)
     /// Meta and status words. Never lighter (4.5:1 floor).
-    static let textTertiary = adaptive(light: 0x6A695B, dark: 0x8C8C7E)
+    static let textTertiary = adaptive(light: 0x666558, dark: 0x919183)
 
     /// The lesson figures' two line colours (the Mac's `FigurePalette`).
     static let figureBlue = adaptive(light: 0x2F6FD0, dark: 0x58C4DD)

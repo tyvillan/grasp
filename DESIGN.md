@@ -17,12 +17,12 @@ All colours are `GRASPColor` tokens in `Theme.swift`, dynamic for dark and light
 | `hairline` / `hairlineStrong` | `2C2E2A` / `3B3E38` | `E2DDC4` / `CFC9AC` | every border |
 | `textPrimary` (cream) | `FFFCE1` | `14160F` | titles, body |
 | `textSecondary` | `B9B7A5` | `4A4A3E` | supporting text |
-| `textTertiary` (muted) | `8C8C7E` | `6A695B` | meta, status words; never lighter (4.5:1 floor) |
+| `textTertiary` (muted) | `919183` | `666558` | meta, status words; never lighter (4.5:1 floor) |
 | `brand` | `FFD43B` | same | yellow as a fill |
 | `ink` | `0E100F` | same | text on `brand` |
 | `accent` | `FFD43B` | `7A5900` | yellow as text or icon (gold on cream) |
 | `success` | `5FC9B5` | `14705E` | understood, correct, approve |
-| `rejected` | `E08A83` | `B2453F` | coral: wrong, suspended, delete |
+| `rejected` | `E08A83` | `AB423D` | coral: wrong, suspended, delete |
 
 Soft variants (`accentSoft`, `successSoft`, `rejectedSoft`) are tints behind chips only.
 
@@ -86,6 +86,12 @@ activating it shows the answer without the flip and reads it, and Needs Review a
 I Know This are actions on the card. Learn and Test options read "Choice B: Paris",
 selected while picked, then "Your answer, wrong" or "Correct answer"
 (`ChoiceSpeech`).
+
+**Contrast.** Text colors (`textPrimary`, `textSecondary`, `textTertiary`,
+`accent`, `success`, `rejected`) clear 4.5:1 on every surface and on every soft
+tint, in both modes; `accentMuted` is a fill only and clears 3:1 on every surface.
+`ContrastTests` reads the hex values from Theme.swift and checks every pair, so
+retune a color there and the test tells you if it slipped.
 
 **Manual checks before a release** (iPhone with VoiceOver on, then at Larger Text
 XXL and AX3; Mac with VoiceOver):
