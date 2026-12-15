@@ -113,8 +113,10 @@ jobs:
             # summary page as well as in the log.
             # Test issues first (each with the two lines after it), then
             # compiler errors; plain "failed" matches test names too.
-            $errors = Select-String -Path windows-test.log -Pattern 'recorded an issue|error:|fatal error' -Context 0,2 |
-              Select-Object -First 20 | ForEach-Object { @($_.Line.Trim()) + @($_.Context.PostContext | ForEach-Object { '  ' + $_.Trim() }) } |
+            $cross = [string][char]0x00D7
+            $errors = Select-String -Path windows-test.log -Pattern "^\s*$cross |Expectation failed|Caught error|recorded an issue|: error:" -Context 0,2 |
+              Where-Object { $_.Line -notmatch 'Test run with' } |
+              Select-Object -First 25 | ForEach-Object { @($_.Line.Trim()) + @($_.Context.PostContext | ForEach-Object { '  ' + $_.Trim() }) } |
               Select-Object -Unique
             $version = (swift --version 2>&1 | Select-Object -First 1)
             $head = 'exit code ' + $code + (' (0x{0:X8})' -f $code) + ', ' + $version
