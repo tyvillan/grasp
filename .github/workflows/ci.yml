@@ -90,7 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install Swift
-        uses: compnerd/gha-setup-swift@main
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main as of 2026-10-29, the commit CI passed with
         with:
           # 6.2.1, the oldest Swift Package.swift accepts. 6.4.2 (the Mac's)
           # dies on this runner with 0xC000001D, an illegal instruction, inside
