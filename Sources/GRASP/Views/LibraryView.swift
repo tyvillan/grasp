@@ -460,6 +460,8 @@ private struct LibraryHiddenTile: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(count)")
                         .font(.graspDisplay(40))
+                        // A count, not reading text: capped like the tab bar so it can't crowd its label out.
+                        .dynamicTypeSize(...DynamicTypeSize.graspCap)
                         .monospacedDigit()
                         .foregroundStyle(count > 0 ? GRASPColor.textPrimary : GRASPColor.textTertiary)
                     Text(title)

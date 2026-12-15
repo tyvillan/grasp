@@ -552,6 +552,8 @@ struct SessionCompleteView: View {
         VStack(spacing: 2) {
             Text("\(value)")
                 .font(.graspDisplay(44))
+                // A count, not reading text: capped like the tab bar so it can't crowd its label out.
+                .dynamicTypeSize(...DynamicTypeSize.graspCap)
                 .monospacedDigit()
                 .contentTransition(.numericText(value: Double(value)))
                 .foregroundStyle(tint)
