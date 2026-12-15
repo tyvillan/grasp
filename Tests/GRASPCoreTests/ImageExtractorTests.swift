@@ -27,4 +27,13 @@ struct ImageExtractorTests {
 
         #expect(ImageExtractor.extractText(from: url) == nil)
     }
+
+    @Test("PNG and JPEG are told apart from other files by their first bytes")
+    func imageSignature() {
+        #expect(ImageExtractor.hasImageSignature(Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00])))
+        #expect(ImageExtractor.hasImageSignature(Data([0xFF, 0xD8, 0xFF, 0xE0])))
+        #expect(!ImageExtractor.hasImageSignature(Data("definitely not a png".utf8)))
+        #expect(!ImageExtractor.hasImageSignature(Data([0x89, 0x50])))
+        #expect(!ImageExtractor.hasImageSignature(Data()))
+    }
 }
