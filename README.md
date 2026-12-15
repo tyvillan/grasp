@@ -1,5 +1,7 @@
 # GRASP
 
+[![CI](https://github.com/tyvillan/grasp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tyvillan/grasp/actions/workflows/ci.yml)
+
 **G**ather **R**esources, **A**pply, **S**tudy, **P**erform
 
 A study app that turns your own class notes into flashcards, adaptive

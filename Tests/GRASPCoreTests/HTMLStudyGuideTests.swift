@@ -32,6 +32,16 @@ struct HTMLStudyGuideTests {
     </body></html>
     """
 
+    /// The space runs are matched by regular expressions; an invalid one
+    /// leaves them alone on the Mac but empties every line on Windows.
+    @Test("runs of spaces, tabs and non-breaking spaces become one space, in text and in table cells")
+    func collapsesSpaces() throws {
+        let html = "<p>supply \t&nbsp;\u{00A0}  demand</p><table><tr><td>price \u{00A0}\t floor</td></tr></table>"
+        let text = try #require(HTMLTextReader.text(from: html))
+        #expect(text.contains("supply demand"))
+        #expect(text.contains("| price floor |"))
+    }
+
     @Test("style, script, the reading tool's toolbar and credit line are dropped; entities and bullets are kept")
     func readsText() throws {
         let text = try #require(HTMLTextReader.text(from: page))

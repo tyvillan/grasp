@@ -31,7 +31,7 @@ public enum HTMLTextReader {
         s = decodeEntities(s)
 
         let lines = s.components(separatedBy: .newlines).map { line -> String in
-            line.replacingOccurrences(of: "[ \\t\\u{00A0}]+", with: " ", options: .regularExpression)
+            line.replacingOccurrences(of: "[ \\t\\x{00A0}]+", with: " ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)
         }.filter { !$0.isEmpty && $0 != "•" }
         let result = lines.joined(separator: "\n")
@@ -60,7 +60,7 @@ public enum HTMLTextReader {
                     let inner = rowNS.substring(with: c.range(at: 1))
                         .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
                     return decodeEntities(inner)
-                        .replacingOccurrences(of: "[\\s\\u{00A0}]+", with: " ", options: .regularExpression)
+                        .replacingOccurrences(of: "[\\s\\x{00A0}]+", with: " ", options: .regularExpression)
                         .replacingOccurrences(of: "|", with: "/")
                         .trimmingCharacters(in: .whitespaces)
                 }

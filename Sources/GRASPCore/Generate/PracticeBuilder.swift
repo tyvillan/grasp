@@ -177,7 +177,7 @@ public enum PracticeBuilder {
         let budget = max(300, min(generator.overviewContextWordBudget, 900))
         let deckIds = request.deckIds
         let style = request.style
-        let sources = (try? await database.queue.read { try sources(forDecks: deckIds, style: style, wordBudget: budget, db: $0) }) ?? []
+        let sources = (try? await database.queue.read { try Self.sources(forDecks: deckIds, style: style, wordBudget: budget, db: $0) }) ?? []
         guard !sources.isEmpty else { outcome.notCodeDecks = ["these decks"]; return outcome }
 
         // Code needs a compiler; math and economics need Python for their

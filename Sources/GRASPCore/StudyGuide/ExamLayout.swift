@@ -215,7 +215,8 @@ extension ExamLayout {
     ]
 
     private static func stems(_ text: String) -> Set<String> {
-        Set(text.lowercased().split { !$0.isLetter }.map(String.init)
-            .filter { $0.count > 2 && !filler.contains($0) }.map { String($0.prefix(5)) })
+        let words: [String] = text.lowercased().split { !$0.isLetter }.map(String.init)
+        let kept: [String] = words.filter { $0.count > 2 && !filler.contains($0) }
+        return Set(kept.map { String($0.prefix(5)) })
     }
 }
