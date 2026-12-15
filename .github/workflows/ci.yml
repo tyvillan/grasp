@@ -111,12 +111,12 @@ jobs:
           if ($code -ne 0) {
             # The tail as an annotation, so the reason shows on the run's
             # summary page as well as in the log.
-            # Test issues first (each with the two lines after it), then
-            # compiler errors; plain "failed" matches test names too.
+            # Each test issue or compiler error with the lines after it, which
+            # hold the values Swift Testing compared.
             $cross = [string][char]0x00D7
-            $errors = Select-String -Path windows-test.log -Pattern "^\s*$cross |Expectation failed|Caught error|recorded an issue|: error:" -Context 0,2 |
-              Where-Object { $_.Line -notmatch 'Test run with' } |
-              Select-Object -First 25 | ForEach-Object { @($_.Line.Trim()) + @($_.Context.PostContext | ForEach-Object { '  ' + $_.Trim() }) } |
+            $errors = Select-String -Path windows-test.log -Pattern "^\s*$cross |Expectation failed|Caught error|recorded an issue|: error:" -Context 0,14 |
+              Where-Object { $_.Line -match 'recorded an issue|: error:' } |
+              Select-Object -First 8 | ForEach-Object { @($_.Line.Trim()) + @($_.Context.PostContext | ForEach-Object { '  ' + $_.Trim() }) } |
               Select-Object -Unique
             $version = (swift --version 2>&1 | Select-Object -First 1)
             $head = 'exit code ' + $code + (' (0x{0:X8})' -f $code) + ', ' + $version
