@@ -337,6 +337,16 @@ A view that uses the tokens needs no check of its own.
   arrow is Next, Left arrow is Back, Escape is Skip. VoiceOver focuses the card and reads
   the step; the lit control keeps its own label.
 
+- **Sample notes** (`SampleNotes.swift`, shared). On an empty library, Home (Mac),
+  Today and Courses (iPhone) offer "Try sample notes": a `graspCard` with one filled
+  yellow button. It loads one lecture, "How Memory Works", whose six cards are ready to
+  study with no AI, then opens its deck and starts the tour at the deck tabs, so every
+  deck step points at a real control. The course is an ordinary course in a folder of
+  its own (`GRASP Sample Notes/<profile>/`), so it syncs like any other and can never
+  match a vault course. It wears a `Sample` tag (accent text on `accentSoft`) in the
+  sidebar and course list, and its course page has a bar with "Remove sample", which
+  removes it in one tap and offers Undo. Its text follows the copy rules: no dashes.
+
 - **Send feedback** (`Sources/GRASP/Shared/Feedback/`, Mac and iPhone). A `GRASPSheet`
   opened from the footer of the sidebar, just above the profile button (Mac), the top right of Settings (iPhone), Help > Send feedback (Mac) and the soft asks. Top to bottom: what
   kind (Bug, Confusing, Idea, Love it, in a `GRASPSegmented`), an optional 1 to 5 rating

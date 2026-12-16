@@ -132,6 +132,7 @@ struct SidebarView: View {
                 .frame(width: 20)
             Text(course.name)
                 .fixedSize(horizontal: false, vertical: true)
+            if SampleNotes.isSample(course) { SampleTag() }
         } action: {
             selectedCourseId = course.id
         }

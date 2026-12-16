@@ -1,0 +1,122 @@
+import Foundation
+import Testing
+import GRDB
+import GRASPCore
+@testable import GRASP
+
+/// "Try sample notes": an app-only course with its own folder, ready to
+/// study with no AI, that removes in one tap and comes back on Undo.
+@MainActor
+@Suite("Sample notes", .serialized)
+struct SampleNotesTests {
+    private func makeStore() -> AppStore {
+        AIKeyStore.skipsKeychain = true
+        return AppStore(profile: .preview)
+    }
+
+    private func tempRoot() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("grasp-sample-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent(SampleNotes.rootFolderName, isDirectory: true)
+            .appendingPathComponent("profile", isDirectory: true)
+    }
+
+    private func activeCardCount(_ store: AppStore, deckId: String) throws -> Int {
+        try store.database.queue.read { db in
+            try Int.fetchOne(db, sql: """
+                SELECT COUNT(*) FROM card JOIN deckCard ON deckCard.cardId = card.id
+                WHERE deckCard.deckId = ? AND card.status = 'active' AND card.deletedAt IS NULL
+                """, arguments: [deckId]) ?? 0
+        }
+    }
+
+    @Test("the sample text has no dashes, and its course name and folder are its own")
+    func copyAndNames() {
+        for dash in [" - ", "\u{2013}", "\u{2014}"] {
+            #expect(!SampleNotes.lecture.contains(dash))
+        }
+        #expect(SampleNotes.courseName != "Matrix Theory")
+        #expect(SampleNotes.courseName != SampleVault.courseFolder.split(separator: "/").last.map(String.init))
+        #expect(!SampleVault.courseFolder.contains(SampleNotes.rootFolderName))
+    }
+
+    @Test("loading makes one course with a deck of active cards, marked as the sample")
+    func loads() async throws {
+        let store = makeStore()
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
+        let ids = try await store.loadSampleNotes(root: root)
+        let course = try #require(store.sampleCourse)
+        #expect(course.id == ids.courseId)
+        #expect(course.name == SampleNotes.courseName)
+        #expect(SampleNotes.isSample(course))
+        #expect(course.semesterId == nil)
+        let deck = try #require(try store.deck(ids.deckId))
+        #expect(deck.name == "Lecture 1")
+        #expect(try activeCardCount(store, deckId: ids.deckId) == 6)
+        let due = try store.dueCards(inDecks: [ids.deckId])
+        #expect(due.count == 6)
+        for card in due {
+            #expect(!card.front.contains(" - ") && !card.back.contains(" - "))
+        }
+    }
+
+    @Test("a real course is never taken for the sample")
+    func realCourseIsNotSample() {
+        #expect(!SampleNotes.isSample(folderPath: nil))
+        #expect(!SampleNotes.isSample(folderPath: "/Users/me/Vault/College/Fall Semester 2026/Matrix Theory"))
+        #expect(!SampleNotes.isSample(folderPath: "/Users/me/Notes/GRASP Sample Notes Backup/Bio"))
+        #expect(SampleNotes.isSample(folderPath: "/Users/me/Library/Application Support/GRASP/GRASP Sample Notes/p1/How Memory Works"))
+    }
+
+    @Test("removing takes the course, its cards and its folder, and Undo brings it back")
+    func removeAndUndo() async throws {
+        let store = makeStore()
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
+        let ids = try await store.loadSampleNotes(root: root)
+        store.removeSampleNotes(ids.courseId, root: root)
+        #expect(store.sampleCourse == nil)
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+        let leftover = try await store.database.queue.read { db in
+            (try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM card") ?? -1,
+             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM course") ?? -1,
+             try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM excludedFolder") ?? -1)
+        }
+        #expect(leftover.0 == 0 && leftover.1 == 0 && leftover.2 == 0)
+        let notice = try #require(store.undoNotice)
+        #expect(notice.message == "Removed the sample notes.")
+
+        // Undo imports it again, fresh.
+        let again = try await store.loadSampleNotes(root: root)
+        #expect(store.sampleCourse?.id == again.courseId)
+        #expect(try activeCardCount(store, deckId: again.deckId) == 6)
+    }
+
+    @Test("remove only ever removes the sample")
+    func removeIgnoresRealCourse() throws {
+        let store = makeStore()
+        let now = "2026-12-16 12:00:00.000"
+        try store.database.queue.write { db in
+            try db.execute(sql: """
+                INSERT INTO course(id,name,folderPath,sortIndex,isArchived,createdAt,updatedAt)
+                VALUES ('real','Matrix Theory','/Vault/College/Fall Semester 2026/Matrix Theory',0,0,'\(now)','\(now)')
+                """)
+        }
+        store.removeSampleNotes("real", root: tempRoot())
+        let count = try store.database.queue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM course") }
+        #expect(count == 1)
+        #expect(store.undoNotice == nil)
+    }
+
+    @Test("the tour starts on the deck page's controls")
+    func tourStartsOnDeck() {
+        let store = makeStore()
+        defer { store.preferences.removeObject(forKey: TutorialSeenStore.key) }
+        store.startTutorialOnSampleDeck()
+        #expect(store.tutorial.isActive)
+        #expect(store.tutorial.current.needsDeckPage)
+        #expect(store.tutorial.current.id == "tabs")
+        store.tutorial.skip()
+    }
+}

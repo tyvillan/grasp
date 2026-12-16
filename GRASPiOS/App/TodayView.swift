@@ -38,6 +38,11 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: GRASPSpace.l) {
                 header
+                if store.coursesBySemester.isEmpty {
+                    // The tour opens the sample's deck and points at it.
+                    TrySampleNotesCard { _, _ in store.startTutorialOnSampleDeck() }
+                        .graspCard(padding: 18)
+                }
                 hero
                 planCard
                 ForEach(Array(exams.dropFirst().prefix(2).enumerated()), id: \.element.id) { index, item in

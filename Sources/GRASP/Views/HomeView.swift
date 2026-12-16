@@ -48,6 +48,14 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: GRASPSpace.l) {
                     header
                         .padding(.bottom, GRASPSpace.s)
+                    if store.coursesBySemester.isEmpty {
+                        TrySampleNotesCard { courseId, deckId in
+                            selectedCourseId = courseId
+                            selectedDeckId = deckId
+                            store.startTutorialOnSampleDeck()
+                        }
+                        .graspCard(padding: 24)
+                    }
                     if wide {
                         HStack(alignment: .top, spacing: GRASPSpace.l) {
                             hero.frame(maxWidth: .infinity)
