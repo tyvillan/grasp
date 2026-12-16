@@ -390,7 +390,7 @@ struct LearnRoundView: View {
         switch question.type {
         case .multipleChoice:
             guard let selectedPosition else { return }
-            submit(selectedPosition == ChoiceSpeech.correctPosition(in: question.choices ?? [], correct: question.correctAnswer),
+            submit(ChoiceSpeech.isCorrect(position: selectedPosition, in: ChoiceSpeech.distinct(question.choices), correct: question.correctAnswer),
                    question: question)
         case .trueFalse:
             guard let selectedChoice else { return }
@@ -415,8 +415,8 @@ struct LearnRoundView: View {
     /// from a tint alone.
     private func multipleChoiceBody(_ question: LearnEngine.RoundQuestion) -> some View {
         VStack(spacing: 7) {
-            let correct = ChoiceSpeech.correctPosition(in: question.choices ?? [], correct: question.correctAnswer)
-            ForEach(Array((question.choices ?? []).enumerated()), id: \.offset) { index, choice in
+            let correct = ChoiceSpeech.correctPosition(in: ChoiceSpeech.distinct(question.choices), correct: question.correctAnswer)
+            ForEach(Array(ChoiceSpeech.distinct(question.choices).enumerated()), id: \.offset) { index, choice in
                 Button {
                     toggleSelection(choice, at: index)
                 } label: {
@@ -488,7 +488,7 @@ struct LearnRoundView: View {
     private func handleChoiceKey(_ press: KeyPress) -> KeyPress.Result {
         guard !isAnswered, !isAtCheckpoint, !writtenFieldFocused, press.modifiers.isEmpty,
               let question = currentQueue.first, question.type == .multipleChoice else { return .ignored }
-        let choices = question.choices ?? []
+        let choices = ChoiceSpeech.distinct(question.choices)
         let key = press.characters.lowercased()
         let position: Int?
         if let n = Int(key), (1...9).contains(n) { position = n - 1 }

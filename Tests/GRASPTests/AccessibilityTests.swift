@@ -84,12 +84,27 @@ struct VoiceOverWordingTests {
         let choices = ["Paris", "Lyon", "Paris", "Nice"]
         let correct = ChoiceSpeech.correctPosition(in: choices, correct: "Paris")
         #expect(correct == 0)
-        // Picking the second "Paris" (C) is a wrong pick of a look-alike.
-        let spoken = choices.indices.map { ChoiceSpeech.value(position: $0, selected: 2, correct: correct, answered: true) }
-        #expect(spoken == ["Correct answer", "", "Your answer, wrong", ""])
+        let spoken = choices.indices.map { ChoiceSpeech.value(position: $0, selected: 0, correct: correct, answered: true) }
+        #expect(spoken == ["Your answer, correct", "", "", ""])
         #expect(spoken.filter { $0.hasPrefix("Your answer") }.count == 1)
         // Before checking, nothing is announced for either duplicate.
         #expect(choices.indices.allSatisfy { ChoiceSpeech.value(position: $0, selected: 2, correct: correct, answered: false).isEmpty })
+    }
+
+    @Test("picking the right answer's text is graded right, whichever copy it is")
+    func gradedByText() {
+        let choices = ["Paris", "Lyon", "Paris", "Nice"]
+        #expect(ChoiceSpeech.isCorrect(position: 0, in: choices, correct: "Paris"))
+        #expect(ChoiceSpeech.isCorrect(position: 2, in: choices, correct: "Paris"))
+        #expect(!ChoiceSpeech.isCorrect(position: 1, in: choices, correct: "Paris"))
+        #expect(!ChoiceSpeech.isCorrect(position: 9, in: choices, correct: "Paris"))
+    }
+
+    @Test("duplicate options are dropped before they are shown, keeping the order")
+    func distinctChoices() {
+        #expect(ChoiceSpeech.distinct(["Paris", "Lyon", "Paris", "Nice"]) == ["Paris", "Lyon", "Nice"])
+        #expect(ChoiceSpeech.distinct(nil) == [])
+        #expect(ChoiceSpeech.distinct(["a", "b"]) == ["a", "b"])
     }
 
     @Test("the right option is found by its text; none when the answer is not among them")

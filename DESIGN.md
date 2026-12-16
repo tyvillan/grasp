@@ -85,9 +85,11 @@ disclosure says Expanded or Collapsed. The sparkle is `AIGlyph.image`, which rea
 activating it shows the answer without the flip and reads it, and Needs Review and
 I Know This are actions on the card. Learn and Test options read "Choice B: Paris",
 selected while picked, then "Your answer, wrong" or "Correct answer"
-(`ChoiceSpeech`). Options are told apart by position, never by their text: the
-picked option is a position, and the right one is the first whose text is the
-answer, so two options with the same text never both read as picked or right.
+(`ChoiceSpeech`). An option repeated in a question is shown once
+(`ChoiceSpeech.distinct`). A pick is graded by its text, so choosing the answer's
+text is never marked wrong. Highlighting and speech go by position: the picked
+option is a position, and the one highlighted as right is the first whose text is
+the answer, so no two options both read as picked or right.
 
 **Labels that must stay on one line** at large sizes (session headers, counters,
 pills) use `ViewThatFits` with a shorter form ("1 of 7", "Continue") rather than

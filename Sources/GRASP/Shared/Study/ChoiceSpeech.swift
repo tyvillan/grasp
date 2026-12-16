@@ -14,11 +14,25 @@ enum ChoiceSpeech {
         "Choice \(letter(position)): \(text)"
     }
 
-    /// Which option is the right one: the first whose text is the answer.
+    /// The options to show: each text once, in order. A question built with
+    /// the same option twice would otherwise offer two look-alikes, only one
+    /// of them highlighted as right.
+    static func distinct(_ choices: [String]?) -> [String] {
+        var seen = Set<String>()
+        return (choices ?? []).filter { seen.insert($0).inserted }
+    }
+
+    /// Which option to highlight as right: the first whose text is the answer.
     /// Options are told apart by position, so two with the same text are
     /// never both picked or both marked right.
     static func correctPosition(in choices: [String], correct: String) -> Int? {
         choices.firstIndex(of: correct)
+    }
+
+    /// Whether picking option `position` is right. Graded by text, not
+    /// position: choosing the right answer's text is never marked wrong.
+    static func isCorrect(position: Int, in choices: [String], correct: String) -> Bool {
+        choices.indices.contains(position) && choices[position] == correct
     }
 
     /// Nothing before an answer is checked; after, the outcome of this option.

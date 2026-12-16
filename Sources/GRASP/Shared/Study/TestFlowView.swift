@@ -843,7 +843,7 @@ struct TestRunView: View {
         let key = press.characters.lowercased()
         switch question.type {
         case .multipleChoice:
-            let choices = question.choices ?? []
+            let choices = ChoiceSpeech.distinct(question.choices)
             let position: Int?
             if let n = Int(key), (1...9).contains(n) { position = n - 1 }
             else if key.count == 1, let ascii = key.unicodeScalars.first?.value, (97...105).contains(ascii) { position = Int(ascii) - 97 }
@@ -868,7 +868,7 @@ struct TestRunView: View {
 
     private func choiceList(_ question: LearnEngine.RoundQuestion) -> some View {
         VStack(spacing: 7) {
-            let choices = question.choices ?? []
+            let choices = ChoiceSpeech.distinct(question.choices)
             let correct = ChoiceSpeech.correctPosition(in: choices, correct: question.correctAnswer)
             ForEach(Array(choices.enumerated()), id: \.offset) { position, choice in
                 Button {
@@ -953,13 +953,12 @@ struct TestRunView: View {
         return label == selectedChoice ? GRASPColor.rejected : GRASPColor.textTertiary
     }
 
-    /// Picks option `position` and grades it: right only if it is the
-    /// option marked right, so what is shown and what is scored agree.
+    /// Picks option `position` and grades it by its text.
     private func pick(_ position: Int, of choices: [String], question: LearnEngine.RoundQuestion) {
         let choice = choices[position]
         selectedChoice = choice
         selectedPosition = position
-        submit(position == ChoiceSpeech.correctPosition(in: choices, correct: question.correctAnswer),
+        submit(ChoiceSpeech.isCorrect(position: position, in: choices, correct: question.correctAnswer),
                given: choice, question: question)
     }
 
