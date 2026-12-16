@@ -85,7 +85,15 @@ disclosure says Expanded or Collapsed. The sparkle is `AIGlyph.image`, which rea
 activating it shows the answer without the flip and reads it, and Needs Review and
 I Know This are actions on the card. Learn and Test options read "Choice B: Paris",
 selected while picked, then "Your answer, wrong" or "Correct answer"
-(`ChoiceSpeech`).
+(`ChoiceSpeech`). An option repeated in a question is shown once
+(`ChoiceSpeech.distinct`). A pick is graded by its text, so choosing the answer's
+text is never marked wrong. Highlighting and speech go by position: the picked
+option is a position, and the one highlighted as right is the first whose text is
+the answer, so no two options both read as picked or right.
+
+**Labels that must stay on one line** at large sizes (session headers, counters,
+pills) use `ViewThatFits` with a shorter form ("1 of 7", "Continue") rather than
+truncating or breaking a word, and keep the full wording as the VoiceOver label.
 
 **Contrast.** Text colors (`textPrimary`, `textSecondary`, `textTertiary`,
 `accent`, `success`, `rejected`) clear 4.5:1 on every surface and on every soft
@@ -94,7 +102,8 @@ tint, in both modes; `accentMuted` is a fill only and clears 3:1 on every surfac
 retune a color there and the test tells you if it slipped.
 
 **Manual checks before a release** (iPhone with VoiceOver on, then at Larger Text
-XXL and AX3; Mac with VoiceOver):
+XXL and AX3; Mac with VoiceOver). The step-by-step version, about 30 minutes, is
+`docs/accessibility-manual-check.md`:
 - Home: the next exam card reads as one item and opens; the streak reads "N day streak".
 - Deck: every toolbar icon has a name; filter pills say selected; card rows read their meter.
 - Study: reveal with a double tap, hear the answer, rate with the actions rotor; the

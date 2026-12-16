@@ -331,6 +331,11 @@ struct TestSetupSheet: View {
             unfinished = store.unfinishedTest(forDecks: deckIds, scopeKey: guide?.scopeKey)
             history = store.testHistory(forDecks: deckIds)
             mostMissed = store.mostMissedCards(forDecks: deckIds)
+            #if DEBUG
+            // Simulator screenshots only (GRASP_TEST_START=1 through SIMCTL_CHILD_):
+            // start at once, since the headless simulator cannot tap Start.
+            if ProcessInfo.processInfo.environment["GRASP_TEST_START"] == "1", guide == nil { start() }
+            #endif
         }
         .task(id: matchKey) { recount() }
     }
@@ -485,6 +490,9 @@ struct TestRunView: View {
     @State private var resumed = false
     @State private var index = 0
     @State private var selectedChoice: String?
+    /// Which multiple-choice option was picked, by position, so two options
+    /// with the same text are never both shown as picked.
+    @State private var selectedPosition: Int?
     @State private var writtenAnswer = ""
     @State private var isAnswered = false
     @State private var lastCorrect = false
@@ -581,6 +589,9 @@ struct TestRunView: View {
                         .graspType(.meta)
                         .textCase(.uppercase)
                         .tracking(0.7)
+                        // One line at large text sizes: shrink a little rather than break a word.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .foregroundStyle(GRASPColor.textTertiary)
                 }
 
@@ -589,6 +600,9 @@ struct TestRunView: View {
                 if !graded.isEmpty {
                     Text("\(graded.filter(\.isCorrect).count) correct")
                         .graspType(.meta)
+                        // One line at large text sizes: shrink a little rather than break a word.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .foregroundStyle(GRASPColor.textTertiary)
                 }
 
@@ -829,15 +843,13 @@ struct TestRunView: View {
         let key = press.characters.lowercased()
         switch question.type {
         case .multipleChoice:
-            let choices = question.choices ?? []
+            let choices = ChoiceSpeech.distinct(question.choices)
             let position: Int?
             if let n = Int(key), (1...9).contains(n) { position = n - 1 }
             else if key.count == 1, let ascii = key.unicodeScalars.first?.value, (97...105).contains(ascii) { position = Int(ascii) - 97 }
             else { position = nil }
             guard let position, position < choices.count else { return .ignored }
-            let choice = choices[position]
-            selectedChoice = choice
-            submit(choice == question.correctAnswer, given: choice, question: question)
+            pick(position, of: choices, question: question)
             return .handled
         case .trueFalse:
             let label: String
@@ -856,14 +868,15 @@ struct TestRunView: View {
 
     private func choiceList(_ question: LearnEngine.RoundQuestion) -> some View {
         VStack(spacing: 7) {
-            ForEach(Array((question.choices ?? []).enumerated()), id: \.offset) { position, choice in
+            let choices = ChoiceSpeech.distinct(question.choices)
+            let correct = ChoiceSpeech.correctPosition(in: choices, correct: question.correctAnswer)
+            ForEach(Array(choices.enumerated()), id: \.offset) { position, choice in
                 Button {
                     guard !isAnswered else { return }
-                    selectedChoice = choice
-                    submit(choice == question.correctAnswer, given: choice, question: question)
+                    pick(position, of: choices, question: question)
                 } label: {
                     HStack(alignment: .top, spacing: 11) {
-                        marker(choice, position: position, correct: question.correctAnswer)
+                        marker(position: position, correct: correct)
                         if question.code != nil {
                             Text(choice)
                                 .font(.system(size: 13, design: .monospaced))
@@ -886,36 +899,40 @@ struct TestRunView: View {
                     .padding(.vertical, 11)
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(background(choice, correct: question.correctAnswer))
+                            .fill(background(position, correct: correct))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(border(choice, correct: question.correctAnswer), lineWidth: 1)
+                            .strokeBorder(border(position, correct: correct), lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
                 .disabled(isAnswered)
-                .choiceSpeech(position: position, text: choice, selected: selectedChoice,
-                              correct: question.correctAnswer, answered: isAnswered)
+                .choiceSpeech(position: position, text: choice, selected: selectedPosition,
+                              correct: correct, answered: isAnswered)
             }
         }
         .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
-    private func marker(_ choice: String, position: Int, correct: String) -> some View {
+    private func marker(position: Int, correct: Int?) -> some View {
         Group {
-            if isAnswered && choice == correct {
+            if isAnswered && position == correct {
                 Image(systemName: "checkmark").foregroundStyle(GRASPColor.success)
-            } else if isAnswered && choice == selectedChoice {
+            } else if isAnswered && position == selectedPosition {
                 Image(systemName: "xmark").foregroundStyle(GRASPColor.rejected)
             } else {
-                Text(String(UnicodeScalar(65 + min(position, 25))!))
+                Text(ChoiceSpeech.letter(position))
                     .foregroundStyle(GRASPColor.textTertiary)
             }
         }
         .font(.graspUI(size: 11, weight: .semibold))
-        .frame(width: 17, height: 17)
+        // The box grows with the letter (it was clipped at accessibility
+        // sizes), capped so it stays a marker beside the text.
+        .dynamicTypeSize(...DynamicTypeSize.graspCap)
+        .padding(.horizontal, 2)
+        .frame(minWidth: 17, minHeight: 17)
         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(GRASPColor.inset))
         .padding(.top, 1)
     }
@@ -936,17 +953,26 @@ struct TestRunView: View {
         return label == selectedChoice ? GRASPColor.rejected : GRASPColor.textTertiary
     }
 
-    private func background(_ choice: String, correct: String) -> Color {
+    /// Picks option `position` and grades it by its text.
+    private func pick(_ position: Int, of choices: [String], question: LearnEngine.RoundQuestion) {
+        let choice = choices[position]
+        selectedChoice = choice
+        selectedPosition = position
+        submit(ChoiceSpeech.isCorrect(position: position, in: choices, correct: question.correctAnswer),
+               given: choice, question: question)
+    }
+
+    private func background(_ position: Int, correct: Int?) -> Color {
         guard isAnswered else { return GRASPColor.surface }
-        if choice == correct { return GRASPColor.successSoft }
-        if choice == selectedChoice { return GRASPColor.rejectedSoft }
+        if position == correct { return GRASPColor.successSoft }
+        if position == selectedPosition { return GRASPColor.rejectedSoft }
         return GRASPColor.surface
     }
 
-    private func border(_ choice: String, correct: String) -> Color {
+    private func border(_ position: Int, correct: Int?) -> Color {
         guard isAnswered else { return GRASPColor.hairline }
-        if choice == correct { return GRASPColor.success.opacity(0.55) }
-        if choice == selectedChoice { return GRASPColor.rejected.opacity(0.55) }
+        if position == correct { return GRASPColor.success.opacity(0.55) }
+        if position == selectedPosition { return GRASPColor.rejected.opacity(0.55) }
         return GRASPColor.hairline
     }
 
@@ -991,6 +1017,7 @@ struct TestRunView: View {
     private func advance() {
         index += 1
         selectedChoice = nil
+        selectedPosition = nil
         writtenAnswer = ""
         isAnswered = false
         wasOverridden = false
@@ -1063,6 +1090,8 @@ struct TestResultsView: View {
                         .font(.graspUI(size: 20, weight: .medium)).monospacedDigit()
                         .foregroundStyle(GRASPColor.textTertiary)
                 }
+                // The score and "/ total" are a count, capped together so they stay on one line.
+                .dynamicTypeSize(...DynamicTypeSize.graspCap)
                 .padding(.top, 14)
                 .animation(Motion.base, value: correct)
 

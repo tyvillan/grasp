@@ -71,11 +71,47 @@ struct VoiceOverWordingTests {
 
     @Test("an option says nothing extra before checking, and its outcome after")
     func choiceValue() {
-        #expect(ChoiceSpeech.value(choice: "A", selected: "A", correct: "B", answered: false) == "")
-        #expect(ChoiceSpeech.value(choice: "B", selected: "B", correct: "B", answered: true) == "Your answer, correct")
-        #expect(ChoiceSpeech.value(choice: "A", selected: "A", correct: "B", answered: true) == "Your answer, wrong")
-        #expect(ChoiceSpeech.value(choice: "B", selected: "A", correct: "B", answered: true) == "Correct answer")
-        #expect(ChoiceSpeech.value(choice: "C", selected: "A", correct: "B", answered: true) == "")
+        // Options A=0, B=1, C=2; B is right.
+        #expect(ChoiceSpeech.value(position: 0, selected: 0, correct: 1, answered: false) == "")
+        #expect(ChoiceSpeech.value(position: 1, selected: 1, correct: 1, answered: true) == "Your answer, correct")
+        #expect(ChoiceSpeech.value(position: 0, selected: 0, correct: 1, answered: true) == "Your answer, wrong")
+        #expect(ChoiceSpeech.value(position: 1, selected: 0, correct: 1, answered: true) == "Correct answer")
+        #expect(ChoiceSpeech.value(position: 2, selected: 0, correct: 1, answered: true) == "")
+    }
+
+    @Test("two options with the same text: only the picked one reads as picked, only one as right")
+    func duplicateChoiceText() {
+        let choices = ["Paris", "Lyon", "Paris", "Nice"]
+        let correct = ChoiceSpeech.correctPosition(in: choices, correct: "Paris")
+        #expect(correct == 0)
+        let spoken = choices.indices.map { ChoiceSpeech.value(position: $0, selected: 0, correct: correct, answered: true) }
+        #expect(spoken == ["Your answer, correct", "", "", ""])
+        #expect(spoken.filter { $0.hasPrefix("Your answer") }.count == 1)
+        // Before checking, nothing is announced for either duplicate.
+        #expect(choices.indices.allSatisfy { ChoiceSpeech.value(position: $0, selected: 2, correct: correct, answered: false).isEmpty })
+    }
+
+    @Test("picking the right answer's text is graded right, whichever copy it is")
+    func gradedByText() {
+        let choices = ["Paris", "Lyon", "Paris", "Nice"]
+        #expect(ChoiceSpeech.isCorrect(position: 0, in: choices, correct: "Paris"))
+        #expect(ChoiceSpeech.isCorrect(position: 2, in: choices, correct: "Paris"))
+        #expect(!ChoiceSpeech.isCorrect(position: 1, in: choices, correct: "Paris"))
+        #expect(!ChoiceSpeech.isCorrect(position: 9, in: choices, correct: "Paris"))
+    }
+
+    @Test("duplicate options are dropped before they are shown, keeping the order")
+    func distinctChoices() {
+        #expect(ChoiceSpeech.distinct(["Paris", "Lyon", "Paris", "Nice"]) == ["Paris", "Lyon", "Nice"])
+        #expect(ChoiceSpeech.distinct(nil) == [])
+        #expect(ChoiceSpeech.distinct(["a", "b"]) == ["a", "b"])
+    }
+
+    @Test("the right option is found by its text; none when the answer is not among them")
+    func correctPosition() {
+        #expect(ChoiceSpeech.correctPosition(in: ["a", "b", "c"], correct: "c") == 2)
+        #expect(ChoiceSpeech.correctPosition(in: ["a", "b"], correct: "z") == nil)
+        #expect(ChoiceSpeech.value(position: 0, selected: 0, correct: nil, answered: true) == "Your answer, wrong")
     }
 
     @Test("the AI sparkle reads as AI, and no view draws it without that label")
