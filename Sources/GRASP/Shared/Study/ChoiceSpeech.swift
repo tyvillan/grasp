@@ -14,11 +14,18 @@ enum ChoiceSpeech {
         "Choice \(letter(position)): \(text)"
     }
 
+    /// Which option is the right one: the first whose text is the answer.
+    /// Options are told apart by position, so two with the same text are
+    /// never both picked or both marked right.
+    static func correctPosition(in choices: [String], correct: String) -> Int? {
+        choices.firstIndex(of: correct)
+    }
+
     /// Nothing before an answer is checked; after, the outcome of this option.
-    static func value(choice: String, selected: String?, correct: String, answered: Bool) -> String {
+    static func value(position: Int, selected: Int?, correct: Int?, answered: Bool) -> String {
         guard answered else { return "" }
-        if choice == correct { return choice == selected ? "Your answer, correct" : "Correct answer" }
-        if choice == selected { return "Your answer, wrong" }
+        if position == correct { return position == selected ? "Your answer, correct" : "Correct answer" }
+        if position == selected { return "Your answer, wrong" }
         return ""
     }
 }
@@ -26,10 +33,10 @@ enum ChoiceSpeech {
 extension View {
     /// Reads a multiple-choice option as one element: "Choice B: Paris",
     /// selected while it is picked, then its outcome once checked.
-    func choiceSpeech(position: Int, text: String, selected: String?, correct: String, answered: Bool) -> some View {
+    func choiceSpeech(position: Int, text: String, selected: Int?, correct: Int?, answered: Bool) -> some View {
         accessibilityElement(children: .ignore)
             .accessibilityLabel(ChoiceSpeech.label(position: position, text: text))
-            .accessibilityValue(ChoiceSpeech.value(choice: text, selected: selected, correct: correct, answered: answered))
-            .accessibilityAddTraits(selected == text ? [.isButton, .isSelected] : .isButton)
+            .accessibilityValue(ChoiceSpeech.value(position: position, selected: selected, correct: correct, answered: answered))
+            .accessibilityAddTraits(selected == position ? [.isButton, .isSelected] : .isButton)
     }
 }

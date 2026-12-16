@@ -137,6 +137,9 @@ struct FlashcardStudyView: View {
                         .graspType(.meta)
                         .textCase(.uppercase)
                         .tracking(0.7)
+                        // One line at large text sizes: shrink a little rather than break a word.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .foregroundStyle(GRASPColor.textTertiary)
                 }
 

@@ -857,16 +857,15 @@ private struct StudyPill: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.graspUI(size: 12, weight: .semibold))
-                Text(title).font(.graspUI(size: 14, weight: .semibold)).lineLimit(1)
-                if let detail {
-                    Text(detail)
-                        .font(.graspUI(size: 12, weight: .semibold))
-                        .monospacedDigit()
-                        .opacity(0.75)
-                }
+            // At the capped size a long title ("Continue") plus its count can
+            // outgrow a third of the row: drop the count before cutting the title.
+            ViewThatFits(in: .horizontal) {
+                label(showsDetail: true)
+                label(showsDetail: false)
+                label(showsDetail: false, shortTitle: true)
             }
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             // Three pills share one row at a fixed height, so their text stops at XXXL.
             .frame(height: 40)
@@ -884,7 +883,26 @@ private struct StudyPill: View {
         }
         .buttonStyle(.plain)
         .graspTypeCap()
+        // Whichever form fits on screen, VoiceOver hears the whole thing.
+        .accessibilityLabel(detail.map { "\(title), \($0)" } ?? title)
         .accessibilityShowsLargeContentViewer()
+    }
+
+    /// `shortTitle`: the first word only ("Continue" for "Continue test"),
+    /// the last resort before the title would be cut.
+    private func label(showsDetail: Bool, shortTitle: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.graspUI(size: 12, weight: .semibold))
+            Text(shortTitle ? String(title.split(separator: " ").first ?? Substring(title)) : title)
+                .font(.graspUI(size: 14, weight: .semibold)).lineLimit(1)
+            if showsDetail, let detail {
+                Text(detail)
+                    .font(.graspUI(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .opacity(0.75)
+            }
+        }
     }
 }
 
