@@ -100,6 +100,10 @@ private nonisolated struct SpotlightShape: Shape {
 struct TutorialOverlay: View {
     @Environment(TutorialFlow.self) private var flow
     @AccessibilityFocusState private var cardFocused: Bool
+    /// Loads the sample notes, when the library can have them
+    /// (`AppStore.offersSampleNotes`). The welcome step then offers them,
+    /// since the tour covers the screen's own Try sample notes card.
+    var trySample: (() async throws -> Void)? = nil
 
     var body: some View {
         ZStack {
@@ -166,7 +170,7 @@ struct TutorialOverlay: View {
             let placement = Placement.make(hole: hole, in: size)
             ZStack(alignment: .topLeading) {
                 Color.clear
-                CoachCard(flow: flow, cardFocused: $cardFocused)
+                CoachCard(flow: flow, cardFocused: $cardFocused, trySample: trySample)
                     .frame(width: placement.width, height: placement.height, alignment: placement.alignment)
                     .offset(x: placement.x, y: placement.y)
                     .animation(Motion.thumb, value: placement)
@@ -238,6 +242,12 @@ struct TutorialOverlay: View {
 private struct CoachCard: View {
     let flow: TutorialFlow
     var cardFocused: AccessibilityFocusState<Bool>.Binding
+    let trySample: (() async throws -> Void)?
+    @State private var loadingSample = false
+    @State private var sampleFailure: String?
+
+    /// The welcome step, on a library that can take the sample.
+    private var offersSample: Bool { flow.isFirst && trySample != nil }
 
     var body: some View {
         let step = flow.current
@@ -297,6 +307,20 @@ private struct CoachCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if offersSample {
+                Text("Try it on six sample cards about how memory works, or take the tour without them.")
+                    .graspType(.body)
+                    .foregroundStyle(GRASPColor.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let sampleFailure {
+                Text(sampleFailure)
+                    .graspType(.meta)
+                    .foregroundStyle(GRASPColor.rejected)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if let prompt = flow.waitPrompt {
                 Text(prompt)
                     .graspType(.rowTitle)
@@ -325,11 +349,41 @@ private struct CoachCard: View {
 
     private var buttons: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { skipButton; Spacer(minLength: 8); backButton; nextButton }
+            HStack(spacing: 8) { skipButton; Spacer(minLength: 8); backButton; nextButton; sampleButton }
             VStack(alignment: .leading, spacing: 8) {
-                nextButton
-                HStack(spacing: 8) { skipButton; backButton }
+                if offersSample {
+                    sampleButton
+                    HStack(spacing: 8) { nextButton; skipButton }
+                } else {
+                    nextButton
+                    HStack(spacing: 8) { skipButton; backButton }
+                }
             }
+        }
+    }
+
+    /// The welcome step's yellow primary when the sample is on offer; Start
+    /// then steps back to a quiet button.
+    @ViewBuilder private var sampleButton: some View {
+        if offersSample, let trySample {
+            Button(loadingSample ? "Loading sample…" : "Try sample notes") {
+                guard !loadingSample else { return }
+                loadingSample = true
+                sampleFailure = nil
+                Task {
+                    do {
+                        try await trySample()
+                    } catch {
+                        sampleFailure = PlainError.message(error, couldnt: "load the sample notes")
+                    }
+                    loadingSample = false
+                }
+            }
+            .buttonStyle(GRASPProminentButton())
+            .disabled(loadingSample)
+            #if os(macOS)
+            .keyboardShortcut(.defaultAction)
+            #endif
         }
     }
 
@@ -353,11 +407,16 @@ private struct CoachCard: View {
     /// Hidden while a step waits for a real tap. The yellow primary.
     @ViewBuilder private var nextButton: some View {
         if !flow.isWaiting {
-            Button(flow.isFirst ? "Start" : flow.isLast ? "Done" : "Next") { flow.next() }
-                .buttonStyle(GRASPProminentButton())
-                #if os(macOS)
-                .keyboardShortcut(.defaultAction)
-                #endif
+            if offersSample {
+                Button("Tour only") { flow.next() }
+                    .buttonStyle(GRASPQuietButton())
+            } else {
+                Button(flow.isFirst ? "Start" : flow.isLast ? "Done" : "Next") { flow.next() }
+                    .buttonStyle(GRASPProminentButton())
+                    #if os(macOS)
+                    .keyboardShortcut(.defaultAction)
+                    #endif
+            }
         }
     }
 

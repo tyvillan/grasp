@@ -193,4 +193,27 @@ struct SampleNotesTests {
         #expect(store.tutorial.current.id == "tabs")
         store.tutorial.skip()
     }
+
+    @Test("on first launch the tour's welcome step can load the sample and carry on from its deck")
+    func tourLoadsSample() async throws {
+        let store = makeStore()
+        defer { store.preferences.removeObject(forKey: TutorialSeenStore.key) }
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
+        // A first launch: the tour opens on Welcome, covering the Home card.
+        store.preferences.removeObject(forKey: TutorialSeenStore.key)
+        store.tutorial.launchIfFirstTime(libraryHasData: false, linkedToAccount: false)
+        #expect(store.tutorial.isActive && store.tutorial.isFirst)
+        #expect(store.offersSampleNotes)
+
+        try await store.loadSampleFromTour(root: root)
+        let course = try #require(store.sampleCourse)
+        #expect(store.tutorial.isActive)
+        #expect(store.tutorial.current.id == "tabs")
+        #expect(store.tutorial.startedFromSample)
+        let deckId = try #require(store.tutorial.sampleDeckId)
+        #expect(try store.deck(deckId)?.courseId == course.id)
+        #expect(!store.offersSampleNotes)
+        store.tutorial.skip()
+    }
 }
