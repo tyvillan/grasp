@@ -17,6 +17,11 @@ struct CoursesView: View {
                         ? "Sign in from Settings to bring your library over from your Mac."
                         : "Your library is on its way. It appears here as soon as it has synced.")
                 )
+                Section {
+                    TrySampleNotesCard { _, _ in store.startTutorialOnSampleDeck() }
+                        .padding(.vertical, 6)
+                }
+                .graspSection()
             }
             Section {
                 NavigationLink {
@@ -97,7 +102,10 @@ private struct CourseRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(course.name).graspType(.rowTitle).foregroundStyle(GRASPColor.textPrimary)
+                HStack(spacing: 6) {
+                    Text(course.name).graspType(.rowTitle).foregroundStyle(GRASPColor.textPrimary)
+                    if SampleNotes.isSample(course) { SampleTag() }
+                }
                 Text("\(counts.cards) cards" + (course.code.map { " · \($0)" } ?? ""))
                     .graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
             }
@@ -141,6 +149,7 @@ struct SyncIndicator: View {
 /// A course's decks, with "All Cards" first -- the same scopes as the Mac.
 struct CourseView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     let course: Course
     @State private var openedDeck: DeckRoute?
     @State private var openedExam: String?
@@ -153,6 +162,12 @@ struct CourseView: View {
         let exams = store.guidedExams(courseId: course.id)
         let kickers = store.deckKickers(for: decks)
         List {
+            if SampleNotes.isSample(course) {
+                Section {
+                    SampleCourseBar(courseId: course.id) { dismiss() }
+                }
+                .graspSection()
+            }
             Section {
                 NavigationLink {
                     DeckScreen(route: DeckRoute(scope: .course(course.id), name: "All Cards"))

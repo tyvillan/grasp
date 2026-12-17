@@ -53,6 +53,9 @@ struct MainTabView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
+        // Undo (removing the sample): before the tab bar's inset, so it
+        // sits above the bar rather than on it.
+        .overlay(alignment: .bottom) { UndoBanner() }
         // Feedback: the soft asks sit just above the tab bar.
         .feedbackAskHost()
         .safeAreaInset(edge: .bottom, spacing: 0) { tabBar }
@@ -62,7 +65,12 @@ struct MainTabView: View {
         .environment(store.tutorial)
         .overlay { TutorialOverlay().environment(store.tutorial) }
         .onChange(of: store.tutorial.token) { _, _ in prepareTutorialScreen() }
-        .task { store.startTutorialIfFirstTime() }
+        .task {
+            store.startTutorialIfFirstTime()
+            #if DEBUG
+            _ = await SampleDebug.apply(to: store)
+            #endif
+        }
         .feedbackSheet()
         .task { store.startFeedback() }
         .onChange(of: tab, initial: true) { _, new in
@@ -122,6 +130,12 @@ struct MainTabView: View {
     private func prepareTutorialScreen() {
         let tutorial = store.tutorial
         guard tutorial.isActive else {
+            // Started from the sample: stay on its deck.
+            if tutorial.startedFromSample {
+                tutorial.startedFromSample = false
+                preTutorialScreen = nil
+                return
+            }
             if let before = preTutorialScreen {
                 preTutorialScreen = nil
                 tab = before.tab
@@ -136,7 +150,7 @@ struct MainTabView: View {
         if preTutorialScreen == nil { preTutorialScreen = PreTutorialScreen(tab: tab, deck: widgetDeck) }
         if needsCourses {
             tab = "study"
-        } else if let course = store.firstCourseWithDeck() {
+        } else if let course = (tutorial.startedFromSample ? store.sampleCourse : nil) ?? store.firstCourseWithDeck() {
             tab = "today"
             widgetDeck = DeckRoute(scope: .course(course.id), name: course.name)
         }

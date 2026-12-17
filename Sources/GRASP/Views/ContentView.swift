@@ -127,7 +127,15 @@ struct ContentView: View {
         .overlay(alignment: .bottom) { UndoBanner() }
         .animation(Motion.snappy, value: store.undoNotice?.id)
         .onChange(of: store.tutorial.token) { _, _ in prepareTutorialScreen() }
-        .task { store.startTutorialIfFirstTime() }
+        .task {
+            store.startTutorialIfFirstTime()
+            #if DEBUG
+            if let ids = await SampleDebug.apply(to: store) {
+                selectedCourseId = ids.courseId
+                selectedDeckId = ids.deckId
+            }
+            #endif
+        }
         // Feedback: the Send feedback sheet, and the two soft asks.
         .feedbackSheet()
         .feedbackAskHost()
@@ -328,6 +336,18 @@ struct ContentView: View {
         }
         .background(GRASPColor.canvas)
         .safeAreaInset(edge: .top, spacing: 0) {
+            if let courseId = activeCourseId, store.sampleCourse?.id == courseId {
+                SampleCourseBar(courseId: courseId) {
+                    selectedCourseId = Self.homeRoute
+                    selectedDeckId = nil
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(GRASPColor.surface)
+                .overlay(alignment: .bottom) { Rectangle().fill(GRASPColor.hairline).frame(height: 1) }
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
             if let error = store.databaseOpenError {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -433,6 +453,7 @@ struct ContentView: View {
     private func prepareTutorialScreen() {
         let tutorial = store.tutorial
         guard tutorial.isActive else {
+            tutorial.startedFromSample = false
             if let before = preTutorialScreen {
                 preTutorialScreen = nil
                 selectedCourseId = before.courseId
