@@ -432,13 +432,11 @@ struct OverviewComposerTests {
         let note = note(words: 4_000)   // several chunks: many calls queued up
         let task = Task { await OverviewComposer.compose(using: generator, noteTitle: "L", courseName: "C", note: note) }
         try? await Task.sleep(for: .milliseconds(200))
-        let cancelledAt = Date()
         task.cancel()
         let outcome = await task.value
-        // Each call sleeps 30 seconds, so ignoring the cancel would take 30
-        // or more. 10 leaves room for a busy CI runner (Windows once took
-        // 2.96) while still catching that; 2 was close enough to flake.
-        #expect(Date().timeIntervalSince(cancelledAt) < 10)
+        // No wall-clock bound: the call count below is what proves the stop.
+        // A composer that ignored the cancel would go on to the next chunks
+        // (each sleep ends at once in a cancelled task), and count them.
         #expect(outcome == .empty)
         // The call in flight when Stop was pressed, and nothing after it.
         // At most one rather than exactly one: on a loaded machine the

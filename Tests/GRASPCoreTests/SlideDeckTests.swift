@@ -112,7 +112,7 @@ struct SlideDeckTests {
     func scanLeavesDeckOut() async throws {
         let (root, dir) = try vault()
         defer { try? FileManager.default.removeItem(at: root) }
-        try Self.note.write(to: dir.appendingPathComponent("2026-10-20_Module-07_Arrays-and-Pointers.md"), atomically: true, encoding: .utf8)
+        try Self.note.write(to: dir.appendingPathComponent("2026-10-20_Module-07_Arrays-and-Pointers.md"), atomically: false, encoding: .utf8)
         Self.writeDeck(Self.pages, to: dir.appendingPathComponent("2026-10-20_Module-07_Arrays-and-Pointers.slides.pdf"))
         let db = try GRASPDatabase.inMemory()
         _ = try await VaultScanner(database: db).scan(vaultRoot: root)
@@ -124,7 +124,7 @@ struct SlideDeckTests {
     func sweepsOldDeck() async throws {
         let (root, dir) = try vault()
         defer { try? FileManager.default.removeItem(at: root) }
-        try Self.note.write(to: dir.appendingPathComponent("2026-10-20_Module-07_Arrays-and-Pointers.md"), atomically: true, encoding: .utf8)
+        try Self.note.write(to: dir.appendingPathComponent("2026-10-20_Module-07_Arrays-and-Pointers.md"), atomically: false, encoding: .utf8)
         let deckURL = dir.appendingPathComponent("2026-10-20_Module-07_Arrays-and-Pointers.slides.pdf")
         Self.writeDeck(Self.pages, to: deckURL)
         let db = try GRASPDatabase.inMemory()
