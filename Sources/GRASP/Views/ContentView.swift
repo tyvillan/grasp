@@ -123,7 +123,10 @@ struct ContentView: View {
         // The first-run tutorial: it lights up the real controls above and
         // only navigates. `tutorialTarget` marks the controls it points at.
         .environment(store.tutorial)
-        .overlay { TutorialOverlay().environment(store.tutorial) }
+        .overlay {
+            TutorialOverlay(trySample: store.offersSampleNotes ? { try await store.loadSampleFromTour() } : nil)
+                .environment(store.tutorial)
+        }
         .overlay(alignment: .bottom) { UndoBanner() }
         .animation(Motion.snappy, value: store.undoNotice?.id)
         .onChange(of: store.tutorial.token) { _, _ in prepareTutorialScreen() }
@@ -454,6 +457,7 @@ struct ContentView: View {
         let tutorial = store.tutorial
         guard tutorial.isActive else {
             tutorial.startedFromSample = false
+            tutorial.sampleDeckId = nil
             if let before = preTutorialScreen {
                 preTutorialScreen = nil
                 selectedCourseId = before.courseId
@@ -463,6 +467,12 @@ struct ContentView: View {
         }
         guard tutorial.current.needsDeckPage, !tutorial.ignoresDeckPage else { return }
         if let id = activeCourseId, store.hasDecks(inCourse: id) { return }
+        // Started from the sample: open its deck, and leave it open after.
+        if tutorial.startedFromSample, let sample = store.sampleCourse {
+            selectedCourseId = sample.id
+            if let deckId = tutorial.sampleDeckId { selectedDeckId = deckId }
+            return
+        }
         guard let course = store.firstCourseWithDeck() else { return }
         if preTutorialScreen == nil {
             preTutorialScreen = PreTutorialScreen(courseId: selectedCourseId, deckId: selectedDeckId)

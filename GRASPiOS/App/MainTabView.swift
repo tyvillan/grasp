@@ -63,7 +63,10 @@ struct MainTabView: View {
         // The first-run tutorial: it lights up the real controls and only
         // navigates (a tab, or a deck pushed on Today).
         .environment(store.tutorial)
-        .overlay { TutorialOverlay().environment(store.tutorial) }
+        .overlay {
+            TutorialOverlay(trySample: store.offersSampleNotes ? { try await store.loadSampleFromTour() } : nil)
+                .environment(store.tutorial)
+        }
         .onChange(of: store.tutorial.token) { _, _ in prepareTutorialScreen() }
         .task {
             store.startTutorialIfFirstTime()
@@ -133,6 +136,7 @@ struct MainTabView: View {
             // Started from the sample: stay on its deck.
             if tutorial.startedFromSample {
                 tutorial.startedFromSample = false
+                tutorial.sampleDeckId = nil
                 preTutorialScreen = nil
                 return
             }

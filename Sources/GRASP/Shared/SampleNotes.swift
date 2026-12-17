@@ -157,10 +157,19 @@ extension AppStore {
 
     /// After the sample loads: the tour points at its deck's real controls,
     /// starting from the deck page's tabs.
-    func startTutorialOnSampleDeck() {
+    func startTutorialOnSampleDeck(deckId: String? = nil) {
         let index = tutorial.steps.firstIndex { $0.needsDeckPage } ?? 0
         tutorial.startedFromSample = true
+        tutorial.sampleDeckId = deckId
         tutorial.start(at: index)
+    }
+
+    /// The welcome step's "Try sample notes": the tour covers the Home card
+    /// on first launch, so it offers the same thing itself, then carries on
+    /// from the deck page with the sample open behind it.
+    func loadSampleFromTour(root: URL? = nil) async throws {
+        let ids = try await loadSampleNotes(root: root)
+        startTutorialOnSampleDeck(deckId: ids.deckId)
     }
 }
 
