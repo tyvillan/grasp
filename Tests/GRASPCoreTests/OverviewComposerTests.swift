@@ -435,7 +435,10 @@ struct OverviewComposerTests {
         let cancelledAt = Date()
         task.cancel()
         let outcome = await task.value
-        #expect(Date().timeIntervalSince(cancelledAt) < 2)
+        // Each call sleeps 30 seconds, so ignoring the cancel would take 30
+        // or more. 10 leaves room for a busy CI runner (Windows once took
+        // 2.96) while still catching that; 2 was close enough to flake.
+        #expect(Date().timeIntervalSince(cancelledAt) < 10)
         #expect(outcome == .empty)
         // The call in flight when Stop was pressed, and nothing after it.
         // At most one rather than exactly one: on a loaded machine the
