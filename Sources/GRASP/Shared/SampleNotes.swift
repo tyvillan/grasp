@@ -41,6 +41,14 @@ nonisolated enum SampleNotes {
         isSample(folderPath: course.folderPath)
     }
 
+    /// Whether to offer the sample. Only on an empty library, and never
+    /// while a signed in profile is still waiting for its first sync: its
+    /// real courses are on the way, and a sample loaded now would land in
+    /// the synced library beside them.
+    static func offersSample(libraryEmpty: Bool, signedIn: Bool, hasSynced: Bool) -> Bool {
+        libraryEmpty && (!signedIn || hasSynced)
+    }
+
     static func isSample(folderPath: String?) -> Bool {
         guard let folderPath else { return false }
         return folderPath.split(separator: "/").contains { $0 == rootFolderName }
@@ -69,6 +77,15 @@ extension AppStore {
         AppPaths.supportDirectory()
             .appendingPathComponent(SampleNotes.rootFolderName, isDirectory: true)
             .appendingPathComponent(profile.id, isDirectory: true)
+    }
+
+    /// Whether Home, Today and Courses show the Try sample notes card.
+    var offersSampleNotes: Bool {
+        SampleNotes.offersSample(
+            libraryEmpty: coursesBySemester.isEmpty,
+            signedIn: sync?.account != nil,
+            hasSynced: sync?.lastSyncedAt != nil
+        )
     }
 
     /// The sample course, if this library has one.

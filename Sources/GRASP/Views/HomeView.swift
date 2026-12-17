@@ -48,7 +48,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: GRASPSpace.l) {
                     header
                         .padding(.bottom, GRASPSpace.s)
-                    if store.coursesBySemester.isEmpty {
+                    if store.offersSampleNotes {
                         TrySampleNotesCard { courseId, deckId in
                             selectedCourseId = courseId
                             selectedDeckId = deckId
