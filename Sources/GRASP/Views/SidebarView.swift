@@ -130,9 +130,24 @@ struct SidebarView: View {
                 .scaleEffect(hovering && !Motion.isReduced ? 1.3 : 1)
                 .animation(Motion.bouncy, value: hovering)
                 .frame(width: 20)
-            Text(course.name)
-                .fixedSize(horizontal: false, vertical: true)
-            if SampleNotes.isSample(course) { SampleTag() }
+            if SampleNotes.isSample(course) {
+                // The tag beside the name when both fit on one line, under
+                // it when not, so the name never breaks word by word.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Text(course.name).fixedSize()
+                        SampleTag()
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(course.name)
+                            .fixedSize(horizontal: false, vertical: true)
+                        SampleTag()
+                    }
+                }
+            } else {
+                Text(course.name)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } action: {
             selectedCourseId = course.id
         }
