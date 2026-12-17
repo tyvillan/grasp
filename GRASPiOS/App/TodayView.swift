@@ -38,7 +38,7 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: GRASPSpace.l) {
                 header
-                if store.coursesBySemester.isEmpty {
+                if store.offersSampleNotes {
                     // The tour opens the sample's deck and points at it.
                     TrySampleNotesCard { _, _ in store.startTutorialOnSampleDeck() }
                         .graspCard(padding: 18)

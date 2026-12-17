@@ -17,11 +17,13 @@ struct CoursesView: View {
                         ? "Sign in from Settings to bring your library over from your Mac."
                         : "Your library is on its way. It appears here as soon as it has synced.")
                 )
-                Section {
-                    TrySampleNotesCard { _, _ in store.startTutorialOnSampleDeck() }
-                        .padding(.vertical, 6)
+                if store.offersSampleNotes {
+                    Section {
+                        TrySampleNotesCard { _, _ in store.startTutorialOnSampleDeck() }
+                            .padding(.vertical, 6)
+                    }
+                    .graspSection()
                 }
-                .graspSection()
             }
             Section {
                 NavigationLink {

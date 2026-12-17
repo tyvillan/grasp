@@ -40,6 +40,33 @@ struct SampleNotesTests {
         #expect(!SampleVault.courseFolder.contains(SampleNotes.rootFolderName))
     }
 
+    @Test("the card waits for a signed in profile's first sync, and shows otherwise on an empty library")
+    func offeredOnlyWhenSafe() {
+        // Local only: offered on an empty library, whether or not it ever synced.
+        #expect(SampleNotes.offersSample(libraryEmpty: true, signedIn: false, hasSynced: false))
+        #expect(SampleNotes.offersSample(libraryEmpty: true, signedIn: false, hasSynced: true))
+        // Signed in on a new device: hidden until the first sync has finished.
+        #expect(!SampleNotes.offersSample(libraryEmpty: true, signedIn: true, hasSynced: false))
+        #expect(SampleNotes.offersSample(libraryEmpty: true, signedIn: true, hasSynced: true))
+        // A library with courses never gets the card.
+        for signedIn in [false, true] {
+            for hasSynced in [false, true] {
+                #expect(!SampleNotes.offersSample(libraryEmpty: false, signedIn: signedIn, hasSynced: hasSynced))
+            }
+        }
+    }
+
+    @Test("a local only store offers the sample until it has a course")
+    func storeOffersSample() async throws {
+        let store = makeStore()
+        #expect(store.sync.account == nil)
+        #expect(store.offersSampleNotes == store.coursesBySemester.isEmpty)
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
+        _ = try await store.loadSampleNotes(root: root)
+        #expect(!store.offersSampleNotes)
+    }
+
     @Test("loading makes one course with a deck of active cards, marked as the sample")
     func loads() async throws {
         let store = makeStore()

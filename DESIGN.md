@@ -346,6 +346,8 @@ A view that uses the tokens needs no check of its own.
   match a vault course. It wears a `Sample` tag (accent text on `accentSoft`) in the
   sidebar and course list, and its course page has a bar with "Remove sample", which
   removes it in one tap and offers Undo. Its text follows the copy rules: no dashes.
+  A signed in profile that hasn't finished its first sync never shows the card
+  (`SampleNotes.offersSample`): its real courses are still on the way.
 
 - **Send feedback** (`Sources/GRASP/Shared/Feedback/`, Mac and iPhone). A `GRASPSheet`
   opened from the footer of the sidebar, just above the profile button (Mac), the top right of Settings (iPhone), Help > Send feedback (Mac) and the soft asks. Top to bottom: what
