@@ -93,6 +93,53 @@ struct SampleNotesTests {
         #expect(try activeCardCount(store, deckId: again.deckId) == 6)
     }
 
+    @Test("with sync on, removing queues a delete for every row it took, cascades included")
+    func removeIsQueuedForSync() async throws {
+        let store = makeStore()
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
+        try await store.database.queue.write { db in
+            try db.execute(sql: "UPDATE syncState SET enabled = 1, applyingRemote = 0 WHERE id = 1")
+        }
+        let ids = try await store.loadSampleNotes(root: root)
+        let before = try await store.database.queue.write { db -> [String: Set<String>] in
+            let rows: [String: Set<String>] = [
+                "course": [ids.courseId],
+                "deck": Set(try String.fetchAll(db, sql: "SELECT id FROM deck WHERE courseId = ?", arguments: [ids.courseId])),
+                "material": Set(try String.fetchAll(db, sql: "SELECT id FROM material WHERE courseId = ?", arguments: [ids.courseId])),
+                "card": Set(try String.fetchAll(db, sql: """
+                    SELECT cardId FROM deckCard WHERE deckId IN (SELECT id FROM deck WHERE courseId = ?)
+                    """, arguments: [ids.courseId])),
+            ]
+            // Start from an empty outbox, as if the load had already synced.
+            try db.execute(sql: "DELETE FROM syncOutbox")
+            return rows
+        }
+        #expect(before["card"]?.count == 6)
+        #expect(before["deck"]?.isEmpty == false && before["material"]?.isEmpty == false)
+
+        store.removeSampleNotes(ids.courseId, root: root)
+
+        let (queued, remaining) = try await store.database.queue.read { db -> ([String: Set<String>], Int) in
+            var queued: [String: Set<String>] = [:]
+            for row in try Row.fetchAll(db, sql: "SELECT tableName, rowKey FROM syncOutbox") {
+                queued[row["tableName"], default: []].insert(row["rowKey"])
+            }
+            let remaining = try Int.fetchOne(db, sql: """
+                SELECT (SELECT COUNT(*) FROM course) + (SELECT COUNT(*) FROM deck)
+                     + (SELECT COUNT(*) FROM material) + (SELECT COUNT(*) FROM card)
+                """) ?? -1
+            return (queued, remaining)
+        }
+        // Every removed row is queued, and none of them still exists, so the
+        // push sends each one as a deletion (a queued row with no data).
+        for (table, keys) in before {
+            #expect(keys.isSubset(of: queued[table] ?? []), "\(table) deletions not queued")
+        }
+        #expect(queued["deckCard"]?.count == 6)
+        #expect(remaining == 0)
+    }
+
     @Test("remove only ever removes the sample")
     func removeIgnoresRealCourse() throws {
         let store = makeStore()
