@@ -222,3 +222,35 @@ struct ContrastTests {
         }
     }
 }
+
+@Suite("Sample notes VoiceOver")
+struct SampleVoiceOverTests {
+    @Test("the tour card reads the sample offer and a load failure when they show")
+    func coachCardLabel() {
+        let plain = CoachCard.spokenLabel(progress: "1 of 7", title: "Welcome to GRASP",
+                                          body: "Here's the quick tour.", sampleLine: nil, failure: nil)
+        #expect(plain == "1 of 7. Welcome to GRASP. Here's the quick tour.")
+
+        let offer = CoachCard.spokenLabel(progress: "1 of 7", title: "Welcome to GRASP",
+                                          body: "Here's the quick tour.", sampleLine: CoachCard.sampleLine,
+                                          failure: "Couldn't load the sample notes.")
+        #expect(offer == "1 of 7. Welcome to GRASP. Here's the quick tour. "
+                + "Try it on six sample cards about how memory works, or take the tour without them. "
+                + "Couldn't load the sample notes.")
+        #expect(!offer.contains(".."))
+    }
+
+    @Test("the Undo bar announces its message and that Undo is on offer")
+    func undoAnnouncement() {
+        #expect(UndoNotice.announcement(for: "Removed the sample notes.") == "Removed the sample notes. Undo available.")
+        #expect(UndoNotice.announcement(for: "Card deleted") == "Card deleted. Undo available.")
+    }
+
+    @Test("the Undo bar stays up longer while VoiceOver runs, never shorter")
+    func undoDuration() {
+        #expect(UndoNotice.duration(8, voiceOverRunning: false) == 8)
+        #expect(UndoNotice.duration(8, voiceOverRunning: true) == UndoNotice.voiceOverSeconds)
+        #expect(UndoNotice.voiceOverSeconds == 20)
+        #expect(UndoNotice.duration(30, voiceOverRunning: true) == 30)
+    }
+}
