@@ -1,6 +1,6 @@
 # Accessibility manual check
 
-About 30 minutes. It covers only what the automated tests can't: what VoiceOver actually says, and how the screens behave under a real finger and real gestures. Use a throwaway profile (iPhone: Settings → Switch Profile → New profile; Mac: the profile menu → Switch profile → New profile; then import a few notes), never your real library: rating cards and answering tests write to it.
+About 35 minutes. It covers only what the automated tests can't: what VoiceOver actually says, and how the screens behave under a real finger and real gestures. Use a throwaway profile (iPhone: Settings → Switch Profile → New profile; Mac: the profile menu → Switch profile → New profile; then import a few notes), never your real library: rating cards and answering tests write to it.
 
 Mark each line ✅ or note what happened.
 
@@ -79,6 +79,19 @@ iPhone: Settings → Accessibility → Motion → Reduce Motion on. Then study t
 
 - Cards fade instead of scaling, and the counters change without counting up.
 - Nothing slides in from the side.
+
+## 7. Sample notes and tour (5 min)
+
+Use a new local profile with nothing imported, so the sample is offered. Start the tour from the welcome step.
+
+| # | Do | Expect |
+|---|---|---|
+| 7.1 | Swipe through the tour's welcome step. | After the step count, title and body, VoiceOver reads "Try it on six sample cards about how memory works, or take the tour without them." |
+| 7.2 | Swipe to the three choices, then double-tap **Try sample notes**. | "Try sample notes", "Tour only" and "Skip" each read as a button. After the double-tap you hear "Loading sample", then focus lands on the tour card at the deck tabs. |
+| 7.3 | Skip the tour on another new profile. Find the empty library card (Mac: Home; iPhone: Today, then Courses). | Its heading ("New here? Try sample notes"), then the text, then the button, in that order. |
+| 7.4 | With the sample loaded, swipe onto it in the sidebar (Mac) and the course list (iPhone). | "How Memory Works" with "Sample course" read once, not twice. |
+| 7.5 | Choose **Remove sample**. | VoiceOver says something about the Undo bar. Undo can be reached and activated within its 8 seconds. |
+| 7.6 | Activate **Undo**. | The sample course and its cards come back. |
 
 ## Record
 

@@ -13,7 +13,8 @@ A plan for 3 to 5 sessions of about 30 minutes each, with students who have neve
 
 - **Use your own device.** Run the session on your Mac, or on your iPhone, signed in to nothing. The iPhone build is signed with a personal team and expires after 7 days, so don't install it on a student's phone. Build the Mac app from `main` with `./build.sh`.
 - **One fresh local profile per student.** Before each session, open the profile picker (Mac: the profile menu → Switch profile; iPhone: Settings → Switch Profile) and make a **New profile** named "Test 1", "Test 2" and so on. Don't sign in. A local profile has its own database and never syncs, so nothing touches your library or account.
-- **Decide on AI before the first session and keep it the same for all of them.** With no AI set up, cards come from the rule-based parser and overviews are unavailable, which is what a brand-new student sees. If you want to test AI features as well, run that as a separate second task.
+- **Run every session with no AI set up.** Cards come from the rule-based parser and overviews are unavailable, which is what a brand-new student sees. If you want to test AI features as well, run that as a separate second task.
+- **Expect the sample notes offer.** Since Dec 17, a fresh local profile offers **Try sample notes**: a card on Home (Mac), on Today and Courses (iPhone), and the main button on the tour's welcome step. Leave it as it is. Don't hide or skip past it for them; whether they take it, and whether they find their way back to their own lecture, is part of what you're testing.
 - **After the session,** delete the test profile. Keep only your notes and the feedback they sent.
 
 ## The script
@@ -42,7 +43,8 @@ Write down what they do, not what you think it means. Note the minute each time.
 - **Workarounds:** going the long way round, for example making cards by hand because they didn't find the import.
 - **Errors and dead ends:** any error message, empty screen or spinner they don't understand.
 - **Moments of success:** when something clicked ("oh, it made the cards for me"). These tell you what not to change.
-- **Milestones**, with times: first import started, first card seen, first card studied, ten minutes of studying reached.
+- **Milestones**, with times: first import started, first card seen, first card studied, ten minutes of studying reached. These count their own lecture only, not the sample.
+- **Sample detour:** did they load the sample notes, at what minute, how long they spent in them, and whether they then found the import on their own. Three minutes in the sample without starting an import counts as a stall. If they still haven't found the import after five minutes in the sample, give one hint and log it as a rescue.
 
 ## Session sheet
 
@@ -54,6 +56,7 @@ Copy this table for each session.
 | Student: year, major, uses flashcards now? |  |
 | Lecture file and type (PDF, Word, slides) |  |
 | AI set up? (yes or no) |  |
+| Loaded sample? (minute, time spent) |  |
 | Time to first import started |  |
 | Time to first card on screen |  |
 | Time to first card studied |  |
