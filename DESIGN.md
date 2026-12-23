@@ -102,7 +102,7 @@ tint, in both modes; `accentMuted` is a fill only and clears 3:1 on every surfac
 retune a color there and the test tells you if it slipped.
 
 **Manual checks before a release** (iPhone with VoiceOver on, then at Larger Text
-XXL and AX3; Mac with VoiceOver). The step-by-step version, about 30 minutes, is
+XXL and AX3; Mac with VoiceOver). The step-by-step version, about 35 minutes, is
 `docs/accessibility-manual-check.md`:
 - Home: the next exam card reads as one item and opens; the streak reads "N day streak".
 - Deck: every toolbar icon has a name; filter pills say selected; card rows read their meter.
@@ -335,7 +335,8 @@ A view that uses the tokens needs no check of its own.
   navigates and highlights: it never imports, generates or writes, and the one thing it
   saves is its own "seen" flag in the profile's preferences. Mac keys: Return or Right
   arrow is Next, Left arrow is Back, Escape is Skip. VoiceOver focuses the card and reads
-  the step; the lit control keeps its own label.
+  the step, plus the sample offer and any load failure on the welcome step
+  (`CoachCard.spokenLabel`); the lit control keeps its own label.
 
 - **Sample notes** (`SampleNotes.swift`, shared). On an empty library, Home (Mac),
   Today and Courses (iPhone) offer "Try sample notes": a `graspCard` with one filled
@@ -346,6 +347,8 @@ A view that uses the tokens needs no check of its own.
   match a vault course. It wears a `Sample` tag (accent text on `accentSoft`) in the
   sidebar (beside the name when both fit, under it when not) and course list, and its course page has a bar with "Remove sample", which
   removes it in one tap and offers Undo. Its text follows the copy rules: no dashes.
+  Every Undo bar is announced ("‹message›. Undo available.") and stays up 20 seconds
+  instead of 8 while VoiceOver runs (`UndoNotice`).
   A signed in profile that hasn't finished its first sync never shows the card
   (`SampleNotes.offersSample`): its real courses are still on the way.
   On first launch the tour opens over that card, so its Welcome step makes the same

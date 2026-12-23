@@ -2,6 +2,11 @@ import Foundation
 import SwiftUI
 import GRASPCore
 import GRDB
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A short-lived "Deleted 3 cards. Undo" notice.
 struct UndoNotice: Identifiable {
@@ -10,13 +15,54 @@ struct UndoNotice: Identifiable {
     let undo: @MainActor () -> Void
 }
 
+extension UndoNotice {
+    /// How long the bar stays up while VoiceOver runs: time to hear the
+    /// announcement and then swipe down to Undo, which can be several
+    /// elements away.
+    static let voiceOverSeconds: Double = 20
+
+    /// The time on screen: what the caller asked for, but never less than
+    /// `voiceOverSeconds` while VoiceOver runs.
+    static func duration(_ requested: Double, voiceOverRunning: Bool) -> Double {
+        voiceOverRunning ? max(requested, voiceOverSeconds) : requested
+    }
+
+    /// What VoiceOver says when the bar appears: the message, then that Undo
+    /// is on offer.
+    static func announcement(for message: String) -> String {
+        var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.hasSuffix(".") { text.removeLast() }
+        return "\(text). Undo available."
+    }
+
+    @MainActor static var isVoiceOverRunning: Bool {
+        #if canImport(UIKit)
+        UIAccessibility.isVoiceOverRunning
+        #elseif canImport(AppKit)
+        NSWorkspace.shared.isVoiceOverEnabled
+        #else
+        false
+        #endif
+    }
+}
+
 extension AppStore {
     /// Shows an Undo notice for a few seconds; a newer one replaces it.
+    /// VoiceOver hears it, and while VoiceOver runs it stays up longer.
     func postUndo(_ message: String, seconds: Double = 8, undo: @escaping @MainActor () -> Void) {
         let notice = UndoNotice(message: message, undo: undo)
         undoNotice = notice
+        let duration = UndoNotice.duration(seconds, voiceOverRunning: UndoNotice.isVoiceOverRunning)
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+            // A beat first, so the focus move from the removed row doesn't
+            // cut the announcement off.
+            try? await Task.sleep(for: .milliseconds(400))
+            if self?.undoNotice?.id == notice.id {
+                var spoken = AttributedString(UndoNotice.announcement(for: notice.message))
+                spoken.accessibilitySpeechAnnouncementPriority = .high
+                AccessibilityNotification.Announcement(spoken).post()
+            }
+            try? await Task.sleep(for: .seconds(duration))
             if self?.undoNotice?.id == notice.id { self?.undoNotice = nil }
         }
     }

@@ -239,7 +239,7 @@ struct TutorialOverlay: View {
 
 // MARK: - The card
 
-private struct CoachCard: View {
+struct CoachCard: View {
     let flow: TutorialFlow
     var cardFocused: AccessibilityFocusState<Bool>.Binding
     let trySample: (() async throws -> Void)?
@@ -249,6 +249,23 @@ private struct CoachCard: View {
     /// The welcome step, on a library that can take the sample.
     private var offersSample: Bool { flow.isFirst && trySample != nil }
 
+    static let sampleLine = "Try it on six sample cards about how memory works, or take the tour without them."
+
+    /// The card's VoiceOver label: progress, title and body, then the sample
+    /// offer and any load failure when they show.
+    static func spokenLabel(progress: String, title: String, body: String,
+                            sampleLine: String?, failure: String?) -> String {
+        [progress, title, body, sampleLine, failure]
+            .compactMap { $0 }
+            .map { line in
+                var text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                while text.hasSuffix(".") { text.removeLast() }
+                return text
+            }
+            .filter { !$0.isEmpty }
+            .joined(separator: ". ") + "."
+    }
+
     var body: some View {
         let step = flow.current
         ViewThatFits(in: .vertical) {
@@ -257,7 +274,9 @@ private struct CoachCard: View {
                 .scrollBounceBehavior(.basedOnSize)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(flow.progressLabel). \(step.title). \(step.body)")
+        .accessibilityLabel(Self.spokenLabel(
+            progress: flow.progressLabel, title: step.title, body: step.body,
+            sampleLine: offersSample ? Self.sampleLine : nil, failure: sampleFailure))
         .accessibilityFocused(cardFocused)
         .id(step.id)
         .transition(.opacity)
@@ -308,7 +327,7 @@ private struct CoachCard: View {
             }
 
             if offersSample {
-                Text("Try it on six sample cards about how memory works, or take the tour without them.")
+                Text(Self.sampleLine)
                     .graspType(.body)
                     .foregroundStyle(GRASPColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
