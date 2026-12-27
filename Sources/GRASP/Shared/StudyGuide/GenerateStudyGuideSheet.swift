@@ -225,7 +225,7 @@ struct GenerateStudyGuideSheet: View {
     #endif
 
     private func load() {
-        let ordered = store.semesters.reversed().flatMap { store.courses(inSemester: $0.id) } + store.unfiledCourses
+        let ordered = store.semestersNewestFirst.flatMap { store.courses(inSemester: $0.id) } + store.unfiledCourses
         courses = ordered.filter { store.hasDecks(inCourse: $0.id) }
         for course in courses {
             let decks = (try? store.decks(inCourse: course.id)) ?? []
