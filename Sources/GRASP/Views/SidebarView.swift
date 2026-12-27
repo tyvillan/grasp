@@ -17,6 +17,7 @@ struct SidebarView: View {
 
     @State private var editingCourse: Course?
     @State private var deletingCourse: Course?
+    @State private var endingTerm: Semester?
     @AppStorage("sidebarPastTermsOpen") private var pastTermsOpen = false
     @AppStorage("sidebarArchivedOpen") private var archivedOpen = false
     @Namespace private var selection
@@ -34,7 +35,7 @@ struct SidebarView: View {
                     placeRow(.library, "Library", route: ContentView.libraryRoute)
 
                     if let term = store.currentTerm {
-                        groupLabel(term.name)
+                        termLabel(term.name, action: "End semester", accessibility: "End \(term.name)") { endingTerm = term }
                         ForEach(ordered(store.courses(inSemester: term.id), group: term.id)) { courseRow($0, group: term.id, in: store.courses(inSemester: term.id)) }
                     }
 
@@ -77,6 +78,7 @@ struct SidebarView: View {
         .sheet(item: $editingCourse) { course in
             CourseEditSheet(course: course)
         }
+        .endTermConfirmation($endingTerm)
         .courseDeleteConfirmation($deletingCourse) { deletedId in
             if selectedCourseId == deletedId { selectedCourseId = ContentView.homeRoute }
         }
@@ -182,6 +184,24 @@ struct SidebarView: View {
             .padding(.bottom, 6)
     }
 
+    /// A term's label with one quiet text button at its trailing edge.
+    private func termLabel(_ text: String, action: String, accessibility: String, perform: @escaping () -> Void) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            SectionLabel(text)
+            Spacer(minLength: 4)
+            Button(action, action: perform)
+                .buttonStyle(.plain)
+                .font(.graspUI(size: 12, weight: .medium))
+                .foregroundStyle(GRASPColor.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel(accessibility)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 22)
+        .padding(.bottom, 6)
+    }
+
     /// Every older term behind one row. Opens in place; a selected course
     /// inside it keeps it open.
     @ViewBuilder
@@ -220,7 +240,13 @@ struct SidebarView: View {
                 // fade-and-rise rather than row by row.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(terms) { term in
-                        groupLabel(term.name)
+                        if term.id == store.reopenableTerm?.id {
+                            termLabel(term.name, action: "Make current", accessibility: "Make \(term.name) current again") {
+                                try? store.reopenTerm(term)
+                            }
+                        } else {
+                            groupLabel(term.name)
+                        }
                         ForEach(ordered(store.courses(inSemester: term.id), group: term.id)) { courseRow($0, group: term.id, in: store.courses(inSemester: term.id)) }
                     }
                 }

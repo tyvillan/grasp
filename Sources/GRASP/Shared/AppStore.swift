@@ -700,7 +700,7 @@ final class AppStore {
     /// though it still showed on the dashboard, which made it invisible in
     /// the sidebar entirely; this keeps the two views in agreement.
     var unfiledCourses: [Course] {
-        coursesBySemester[nil] ?? []
+        semesters.filter(Self.isUnnamed).reduce(coursesBySemester[nil] ?? []) { $0 + courses(inSemester: $1.id) }
     }
 
     /// A deck's Home figures -- the core's `Dashboard.DeckSummary`.
@@ -1815,7 +1815,7 @@ final class AppStore {
     /// sheet that has to ask "which course?" without the sidebar visible.
     func coursePickerGroups() -> [(title: String, courses: [Course])] {
         var groups: [(title: String, courses: [Course])] = []
-        for semester in semesters.reversed() {
+        for semester in semestersNewestFirst {
             let courses = coursesBySemester[semester.id] ?? []
             if !courses.isEmpty { groups.append((semester.name, courses)) }
         }
