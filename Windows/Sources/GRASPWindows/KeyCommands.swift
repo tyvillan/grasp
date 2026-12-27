@@ -66,6 +66,12 @@ enum KeyCommands {
         return true
     }
 
+    /// Ctrl, Alt or a Windows key is held: a shortcut, not one of ours
+    /// (Ctrl+S on a flashcard used to suspend it).
+    static var modifierIsDown: Bool {
+        [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].contains { GetKeyState($0) < 0 }
+    }
+
     /// Installed once, when the window first appears.
     static func install() {
         guard hook == nil else { return }
@@ -78,11 +84,28 @@ enum KeyCommands {
                 // traps on (it crashed the app seconds after launch).
                 let vk = Int32(truncatingIfNeeded: message.pointee.wParam)
                 if kind == UINT(WM_KEYDOWN) {
+                    // Bit 30: the key was already down, so this is a held
+                    // key repeating.
+                    let isRepeat = message.pointee.lParam & 0x4000_0000 != 0
+                    let isArrow = vk == VK_LEFT || vk == VK_RIGHT
+                    if isRepeat, !isArrow {
+                        // One press, one action: a held Return submitted and
+                        // then skipped the verdict, and a held S suspended
+                        // card after card. A key we took stays taken; any
+                        // other (typing) repeats as usual.
+                        if KeyCommands.swallowed.contains(vk) { message.pointee.message = UINT(WM_NULL) }
+                        return CallNextHookEx(nil, code, wParam, lParam)
+                    }
+                    // A fresh press. Its last key-up may have gone to another
+                    // window, which would leave it marked as taken and eat
+                    // the first letter typed next.
+                    KeyCommands.swallowed.remove(vk)
                     if let taken = KeyCommands.sheetKey(vk) {
                         // A sheet is up: Return confirms it, every other key goes
                         // to the sheet's own controls, never the screen behind.
                         if taken { KeyCommands.swallow(message, vk) }
-                    } else if let handler = KeyCommands.handler, let key = KeyCommands.key(forVirtualKey: vk), handler(key) {
+                    } else if !KeyCommands.modifierIsDown, let handler = KeyCommands.handler,
+                              let key = KeyCommands.key(forVirtualKey: vk), handler(key) {
                         // Swallowed: the control with focus never sees it.
                         KeyCommands.swallow(message, vk)
                     }

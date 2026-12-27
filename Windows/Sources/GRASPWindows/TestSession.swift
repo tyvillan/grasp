@@ -51,8 +51,12 @@ struct GradedQuestion {
 nonisolated final class SkipFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
+    private var left = false
     var isSet: Bool { lock.withLock { value } }
     func set() { lock.withLock { value = true } }
+    /// The setup screen went away: stop writing, and don't start the test.
+    var isAbandoned: Bool { lock.withLock { left } }
+    func abandon() { lock.withLock { value = true; left = true } }
 }
 
 struct SkipBox {
@@ -176,6 +180,9 @@ private struct TestSetup: View {
             .padding(32)
             Spacer()
         }
+        // The X, another deck or another page, while questions are being
+        // written: the test would otherwise be saved with nobody taking it.
+        .onDisappear { skip.flag.abandon() }
         #if os(Windows)
         // Return is Start test, the yellow button.
         .onAppear {
@@ -271,6 +278,7 @@ private struct TestSetup: View {
                 await CardAI.generateTestQuestions(inDecks: deckIds, maxCount: budget, using: generator,
                                                    database: library.database, skipped: { flag.isSet })
             }
+            guard !flag.isAbandoned else { return }
             writing = nil
             launch(config, aiQuestions: saved + questions, warning: warning)
         }

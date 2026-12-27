@@ -8,8 +8,16 @@ import SwiftCrossUI
 struct SearchScreen: View {
     let library: Library
     let onOpenDeck: (_ courseId: String, _ deckId: String?) -> Void
+    /// What's been searched for: the box's text once typing pauses. The box
+    /// keeps its own text, so a keystroke redraws the box and not up to 80
+    /// results.
     @State var query = ""
+    @State var showAllCards = false
+    @State var showAllNotes = false
     @State var reading: NoteTarget?
+
+    /// Rows shown before "Show all": drawing rows, not searching, is the cost.
+    private static let firstRows = 12
 
     var body: some View {
         let cards = library.searchCards(query)
@@ -17,8 +25,13 @@ struct SearchScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Search").font(GRASPFont.display).foregroundColor(GRASPColor.textPrimary)
-                TextField("Search your cards and notes", text: $query)
-                    .frame(maxWidth: 560.0)
+                SearchBox { text in
+                    guard text != query else { return }
+                    if showAllCards { showAllCards = false }
+                    if showAllNotes { showAllNotes = false }
+                    query = text
+                }
+                .frame(maxWidth: 560.0)
             }
             .padding(.horizontal, 28)
             .padding(.top, 24)
@@ -36,20 +49,26 @@ struct SearchScreen: View {
                     }
                     if !cards.isEmpty {
                         ResultSection(title: cards.count == 40 ? "Cards (first 40)" : "Cards (\(cards.count))") {
-                            ForEach(cards, id: \.id) { match in
+                            ForEach(showAllCards ? cards : Array(cards.prefix(Self.firstRows)), id: \.id) { match in
                                 CardHit(match: match, where_: place(courseId: match.courseId, deckId: match.deckId)) {
                                     onOpenDeck(match.courseId, match.deckId)
                                 }
                             }
                         }
+                        if !showAllCards, cards.count > Self.firstRows {
+                            GRASPButton("Show all \(cards.count) cards") { showAllCards = true }
+                        }
                     }
                     if !notes.isEmpty {
                         ResultSection(title: notes.count == 40 ? "Notes (first 40)" : "Notes (\(notes.count))") {
-                            ForEach(notes, id: \.id) { match in
+                            ForEach(showAllNotes ? notes : Array(notes.prefix(Self.firstRows)), id: \.id) { match in
                                 NoteHit(match: match, where_: library.courseName(match.courseId) ?? "") {
                                     reading = NoteTarget(materialId: match.materialId)
                                 }
                             }
+                        }
+                        if !showAllNotes, notes.count > Self.firstRows {
+                            GRASPButton("Show all \(notes.count) notes") { showAllNotes = true }
                         }
                     }
                 }
@@ -67,6 +86,31 @@ struct SearchScreen: View {
     private func place(courseId: String, deckId: String) -> String {
         let deck = library.decks.first { $0.id == deckId }?.name
         return [library.courseName(courseId), deck].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// The search box. Hands its text on 0.2 s after the last keystroke.
+private struct SearchBox: View {
+    let search: (String) -> Void
+    @State var text = ""
+    @State var wait = PendingSearch()
+
+    /// SwiftCrossUI state must not be a plain class, so the task sits in a struct.
+    struct PendingSearch {
+        var task: Task<Void, Never>?
+    }
+
+    var body: some View {
+        TextField("Search your cards and notes", text: $text.changesOnly())
+            .watch(text) {
+                wait.task?.cancel()
+                let typed = text
+                wait.task = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(200))
+                    guard !Task.isCancelled else { return }
+                    search(typed)
+                }
+            }
     }
 }
 

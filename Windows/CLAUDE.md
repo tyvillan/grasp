@@ -530,3 +530,17 @@ From Tyler's 27-shot review against the Mac references. All checked on a copy of
 - **Dates in the Mac's order:** Home's date line and every `CalendarFormat` date (Calendar, Home's exam cards and hero line, Study guides rows, the course dates sheet) and the exam page dates use `CalendarFormat.locale` (`en_US`), so they read "Tuesday, November 17", "Sat, Nov 28", "THU, DEC 3" as on the Mac. These strings are built on the Windows side (templates follow the locale's order, and this PC's English (UK) put the day first). Time ranges ("12:30 PM – 1:50 PM") and countdowns come from core and were already in this form.
 - **Home's lower row:** the exam tiles and Everything else share the column evenly, one, two or three across, dropping to fewer per row only under 260 pt a tile; the summary line wraps to two lines. The row is wrapped in `ForEach([Int(width)], id: \.self)`: without it the tiles kept the GeometryReader's first-pass width (920 pt from its 1000 pt guess) at every window size.
 - **Sidebar scroll cue:** when the course list is taller than its room, a 28 pt fade of the sidebar's own surface (`GRASPColor.sidebarFade`, `surface` with alpha) sits over its foot, so the last row shows half faded. SwiftCrossUI can't report a scroll view's content height, so `Sidebar.listHeight` estimates it from the rows and errs tall (a course name over 22 characters counts as two lines); the room is the scroll area's own `GeometryReader`. Shown at 1200 x 700, not at 1440 x 900 or maximised with Tyler's library. The fade takes clicks for its 28 pt (scrolling and the rows above work as before).
+
+## Bug and speed review (Windows, 2026-12-27, branch `fixes-and-speed`)
+
+Found by reading the app against the Mac's code. Builds and the core tests pass. **Not yet checked on screen or timed, and not merged:** Tyler's GRASP was open, and a guarded test launch would have been handed to that window.
+- **Flashcards:** going back and answering a card again graded it twice. The first answer now counts (`marked`, the Mac's `markedIds`). Suspending the last card stops the focus timer.
+- **Sync:** `noteLocalChange` cancelled `pendingSync`, which was also the task running the sync, so an answer could cancel a sync halfway. The wait and the sync are separate tasks now; a change made during a sync waits again instead of being left for the two-minute one.
+- **Keys:** with Ctrl, Alt or Windows held the screen's keys do nothing (Ctrl+S suspended a flashcard). A held key acts once, arrows excepted (Return submitted and then skipped the verdict; S suspended card after card). A fresh press clears a stale "taken" mark left when the key-up went to another window.
+- **Test:** leaving setup while AI questions are written starts no test (it saved an attempt nobody took).
+- **Open window:** `Library.startClock` looks once a minute and reloads when the day or the number of due cards moved, never during Study, Learn or Test.
+- **Learn's bar:** `recordLearnAnswer` clears `signatureCache`, so the stacked bar moves during a round.
+- **Failed saves** through `change` / `record` show in the sidebar and the log instead of being dropped by `try?`.
+- **Crash log:** the last launch's log is kept as `GRASPWindows.previous.log`; a new launch used to empty it.
+- **Search:** the box keeps its own text and searches 0.2 s after typing pauses; 12 cards and 12 notes show first, then "Show all N".
+- **Still open:** leaving a Test part way keeps no way back to it (the Mac offers Save and exit / Discard, core `Study.unfinishedTest`, `resumeTest`, `discardTest`).
