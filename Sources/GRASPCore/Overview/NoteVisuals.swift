@@ -140,7 +140,27 @@ public enum NoteVisuals {
         let cleaned = parts.map(stageLabel).filter { !$0.isEmpty }
         guard cleaned.count >= 3, cleaned.count <= 8,
               cleaned.allSatisfy({ $0.split(separator: " ").count <= 7 }) else { return nil }
+        // "ARC 1 → ARC 2 → ARC 3" is a course outline, not a process.
+        guard !isNumberedOutline(cleaned) else { return nil }
         return cleaned
+    }
+
+    /// Stages that share a label and count up: "ARC 1 …", "ARC 2 …", "Week 3 …".
+    static func isNumberedOutline(_ stages: [String]) -> Bool {
+        let heads = stages.compactMap { stage -> String? in
+            let words = stage.split(separator: " ")
+            guard words.count >= 2, words[1].allSatisfy(\.isNumber) else { return nil }
+            return words[0].lowercased()
+        }
+        return heads.count >= stages.count - 1 && Set(heads).count == 1
+    }
+
+    /// Headings whose arrows list what the lecture covers, not steps of a process.
+    private static let outlineHeadings = ["summary", "overview", "outline", "agenda", "roadmap", "contents", "syllabus", "schedule"]
+
+    private static func isOutlineHeading(_ title: String?) -> Bool {
+        guard let title = title?.lowercased() else { return false }
+        return outlineHeadings.contains { title.contains($0) }
     }
 
     private static func stageLabel(_ raw: String) -> String {
@@ -154,7 +174,7 @@ public enum NoteVisuals {
     }
 
     private static func pipeline(inLine line: String, title: String?) -> NoteVisual? {
-        guard let stages = stages(in: line) else { return nil }
+        guard !isOutlineHeading(title), let stages = stages(in: line) else { return nil }
         return NoteVisual(kind: .pipeline(stages: stages), title: title, words: words(from: stages), sourceCode: nil)
     }
 
@@ -201,7 +221,7 @@ public enum NoteVisuals {
         if !isCode {
             // A plain block with an arrow chain in it: a pipeline, written line by line.
             let joined = block.joined(separator: " ")
-            if let stages = stages(in: joined, allowingAsciiArrow: true) {
+            if !isOutlineHeading(title), let stages = stages(in: joined, allowingAsciiArrow: true) {
                 return [NoteVisual(kind: .pipeline(stages: stages), title: title, words: words(from: stages), sourceCode: nil)]
             }
             return []

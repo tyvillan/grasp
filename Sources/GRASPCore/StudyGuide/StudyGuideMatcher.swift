@@ -79,7 +79,7 @@ public enum StudyGuideMatcher {
 
     static let stopWords: Set<String> = [
         "the", "and", "of", "a", "an", "in", "to", "from", "for", "on", "with", "vs", "part",
-        "lecture", "summary", "notes", "session", "pointer", "wrap", "up", "pt", "intro",
+        "lecture", "lectures", "summary", "notes", "session", "pointer", "wrap", "up", "pt", "intro",
         "introduction", "week", "module", "chapter", "unit", "topic", "review",
     ]
 
@@ -96,7 +96,26 @@ public enum StudyGuideMatcher {
     /// Share of the part title's words that the lecture's title also has.
     static func coverage(part: Set<String>, lecture: Set<String>) -> Double {
         guard !part.isEmpty else { return 0 }
-        return Double(part.intersection(lecture).count) / Double(part.count)
+        // A typo in a deck's name ("Appications") still names the same thing.
+        let found = part.filter { word in
+            lecture.contains(word) || (word.count >= 6 && lecture.contains { nearlySame(word, $0) })
+        }
+        return Double(found.count) / Double(part.count)
+    }
+
+    /// One letter added, dropped or changed, in words long enough that this
+    /// can't turn one real word into another.
+    static func nearlySame(_ a: String, _ b: String) -> Bool {
+        guard b.count >= 6, abs(a.count - b.count) <= 1 else { return false }
+        let x = Array(a), y = Array(b)
+        var i = 0, j = 0, edits = 0
+        while i < x.count, j < y.count {
+            if x[i] == y[j] { i += 1; j += 1; continue }
+            edits += 1
+            if edits > 1 { return false }
+            if x.count > y.count { i += 1 } else if y.count > x.count { j += 1 } else { i += 1; j += 1 }
+        }
+        return edits + (x.count - i) + (y.count - j) <= 1
     }
 
     static let matchThreshold = 0.75

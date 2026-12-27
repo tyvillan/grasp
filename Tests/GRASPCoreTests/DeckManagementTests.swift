@@ -217,6 +217,7 @@ struct DeckManagementTests {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("grasp-deck-resurrection-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
 
         let scanner = VaultScanner(database: db)
         let note = """

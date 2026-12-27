@@ -22,7 +22,7 @@ struct TimelineField: View {
     private var suggestions: [Semester] {
         guard isFocused else { return [] }
         let query = text.trimmingCharacters(in: .whitespaces).lowercased()
-        return store.semesters.reversed().filter { semester in
+        return store.semestersNewestFirst.filter { semester in
             query.isEmpty || semester.name.lowercased().contains(query)
         }
     }

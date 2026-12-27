@@ -20,6 +20,9 @@ struct QuestionsTab: View {
     /// The decks a new question can go in.
     let decks: [Deck]
     var scopeName = ""
+    /// When the screen puts its own Select button in its toolbar (the Mac
+    /// deck page), it owns the select-mode flag and this tab hides its own.
+    var externalSelecting: Binding<Bool>?
 
     private enum Filter: Hashable { case all, review }
 
@@ -36,7 +39,13 @@ struct QuestionsTab: View {
     @State private var notApproved: [String: String] = [:]
     @State private var showingDrops = false
     /// Select mode: tick several questions, then move, copy, suspend or delete them together.
-    @State private var selecting = false
+    @State private var localSelecting = false
+    private var selecting: Bool {
+        get { externalSelecting?.wrappedValue ?? localSelecting }
+        nonmutating set {
+            if let externalSelecting { externalSelecting.wrappedValue = newValue } else { localSelecting = newValue }
+        }
+    }
     @State private var selectedIds: Set<String> = []
     @State private var pick: DeckPick?
     /// Every deck of this course, for moving and copying.
@@ -184,7 +193,11 @@ struct QuestionsTab: View {
             if let run { DroppedQuestionsSheet(drops: run.outcome.drops) }
         }
         .sheet(item: $editing, onDismiss: { notApproved = [:] }) { question in
-            QuestionEditorSheet(decks: decks, editing: question)
+            if CodeQuestionDraft(question) != nil {
+                CodeQuestionEditorSheet(editing: question)
+            } else {
+                QuestionEditorSheet(decks: decks, editing: question)
+            }
         }
         .sheet(item: $viewingPhoto) { viewed in
             QuestionPhotoSheet(data: viewed.data, box: viewed.box)
@@ -264,10 +277,12 @@ struct QuestionsTab: View {
                     .lineLimit(1).fixedSize()
                     .help("Approves every draft that passes its checks. A draft that fails one stays here.")
             }
-            Button("Select") { selecting = true }
-                .buttonStyle(GRASPQuietButton())
-                .lineLimit(1).fixedSize()
-                .help("Pick several questions to move, copy, suspend or delete")
+            if externalSelecting == nil {
+                Button("Select") { selecting = true }
+                    .buttonStyle(GRASPQuietButton())
+                    .lineLimit(1).fixedSize()
+                    .help("Pick several questions to move, copy, suspend or delete")
+            }
         }
     }
 
@@ -364,6 +379,7 @@ struct QuestionsTab: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .graspTypeCap()
     }
 
     private func approve(_ question: TestQuestion) {
@@ -401,7 +417,7 @@ struct QuestionsTab: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Button { store.lastQuestionDraftRun = nil } label: {
-                    Image(systemName: "xmark").font(.graspUI(size: 10, weight: .bold))
+                    Image(systemName: "xmark").accessibilityLabel("Dismiss").font(.graspUI(size: 10, weight: .bold))
                 }
                 .buttonStyle(.plain).foregroundStyle(GRASPColor.textTertiary).help("Dismiss")
             }
@@ -567,7 +583,7 @@ private struct QuestionRow: View {
     var onCopy: () -> Void = {}
     let onDelete: () -> Void
 
-    private var canEdit: Bool { UserQuestionInput(question) != nil }
+    private var canEdit: Bool { UserQuestionInput(question) != nil || CodeQuestionDraft(question) != nil }
     /// Narrower on the iPhone, where the text needs the room.
     private static func thumbWidth(crop: Bool) -> CGFloat {
         #if os(iOS)
@@ -602,7 +618,7 @@ private struct QuestionRow: View {
                 .accessibilityLabel("Photo this question was read from")
             }
             VStack(alignment: .leading, spacing: 7) {
-                Text(question.promptText.isEmpty ? "(No text)" : question.promptText)
+                Text(question.listText.isEmpty ? "(No text)" : question.listText)
                     .font(.graspUI(size: 14, weight: .medium))
                     .foregroundStyle(isSuspended ? GRASPColor.textTertiary : GRASPColor.textPrimary)
                     // A draft is read in full before it is approved.
@@ -684,10 +700,29 @@ private struct QuestionRow: View {
         .onTapGesture { if selecting { onToggle() } }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(selecting && isSelected ? .isSelected : [])
+        .accessibilityActions {
+            if selecting { Button(isSelected ? "Deselect" : "Select", action: onToggle) }
+        }
     }
 }
 
 private extension TestQuestion {
+    /// The question as the list shows it. Code questions often share one
+    /// prompt, so they add what tells them apart: what the program prints,
+    /// or the first line of its code.
+    var listText: String {
+        guard let code = question else { return promptText }
+        let one: (String) -> String = { $0.split(whereSeparator: \.isNewline).prefix(2).joined(separator: " ") }
+        // Many prompts already end with what the program prints.
+        if code.kind == .codeBlanks, let out = code.expectedOutput, !out.isEmpty {
+            return code.prompt.contains(one(out)) || code.prompt.contains(out) ? code.prompt : code.prompt + " " + one(out)
+        }
+        let skip = ["#include", "using namespace", "int main", "{", "}"]
+        let first = code.code.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { line in !line.isEmpty && !skip.contains { line.hasPrefix($0) } }
+        return first.map { code.prompt + " " + $0 } ?? code.prompt
+    }
+
     /// "Multiple choice", "Fill in the blanks · C++": the kind, in words.
     /// A concepts question needs no subject beside its kind.
     var summaryLine: String {
@@ -706,7 +741,7 @@ struct SourceBadge: View {
     var body: some View {
         HStack(spacing: 4) {
             if source == .ai {
-                Image(systemName: AIGlyph.symbol)
+                AIGlyph.image
                     .font(.graspUI(size: 9, weight: .semibold))
                     .foregroundStyle(GRASPColor.accent)
             }

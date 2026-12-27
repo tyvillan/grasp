@@ -39,6 +39,9 @@ struct LearnRoundView: View {
     /// The deck's cards by stage, for the coloured progress bar.
     @State private var deckDistribution = DeckUnderstanding.Distribution()
     @State private var selectedChoice: String?
+    /// Which multiple-choice option is picked, by position, so two options
+    /// with the same text are never both shown as picked.
+    @State private var selectedPosition: Int?
     @State private var writtenAnswer = ""
     @State private var verdict: AnswerGrading.Verdict?
     /// A typed answer's verdict by meaning, and whether the AI judge is
@@ -75,6 +78,9 @@ struct LearnRoundView: View {
         .background(GRASPColor.canvas)
         .adaptiveStudySheet()
         .dimsWindowBehind()
+        .focusable()
+        .focusEffectDisabled()
+        .onKeyPress { handleChoiceKey($0) }
         .task {
             streak = store.learnStreak()
             startRound()
@@ -96,7 +102,7 @@ struct LearnRoundView: View {
                 Button {
                     dismiss()
                 } label: {
-                    Image(systemName: "xmark")
+                    Image(systemName: "xmark").accessibilityLabel("Leave this round")
                         .font(.graspUI(size: 11, weight: .semibold))
                         .foregroundStyle(GRASPColor.textSecondary)
                         .frame(width: 22, height: 22)
@@ -114,6 +120,9 @@ struct LearnRoundView: View {
                         .graspType(.meta)
                         .textCase(.uppercase)
                         .tracking(0.7)
+                        // One line at large text sizes: shrink a little rather than break a word.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .foregroundStyle(GRASPColor.textTertiary)
                 }
 
@@ -124,12 +133,20 @@ struct LearnRoundView: View {
                         .transition(.opacity)
                 }
                 if !isEmpty && !isAtCheckpoint {
-                    Text(isReviewingMisses
-                         ? "Reviewing missed \(min(reviewAnswered + 1, reviewTotal)) of \(reviewTotal)"
-                         : "Question \(min(mainAnswered + 1, roundTotal)) of \(roundTotal)")
-                        .graspType(.meta)
-                        .foregroundStyle(GRASPColor.textSecondary)
-                        .monospacedDigit()
+                    // Where you are, in full when it fits, else just the count,
+                    // so it never breaks mid-word or squeezes out the deck's name.
+                    let current = isReviewingMisses ? min(reviewAnswered + 1, reviewTotal) : min(mainAnswered + 1, roundTotal)
+                    let total = isReviewingMisses ? reviewTotal : roundTotal
+                    ViewThatFits(in: .horizontal) {
+                        Text(isReviewingMisses ? "Reviewing missed \(current) of \(total)" : "Question \(current) of \(total)")
+                            .lineLimit(1)
+                        Text("\(current) of \(total)")
+                            .lineLimit(1)
+                    }
+                    .graspType(.meta)
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(GRASPColor.textSecondary)
+                    .monospacedDigit()
                 }
             }
 
@@ -371,7 +388,11 @@ struct LearnRoundView: View {
     private func trySubmit(_ question: LearnEngine.RoundQuestion) {
         guard canSubmit(question) else { return }
         switch question.type {
-        case .multipleChoice, .trueFalse:
+        case .multipleChoice:
+            guard let selectedPosition else { return }
+            submit(ChoiceSpeech.isCorrect(position: selectedPosition, in: ChoiceSpeech.distinct(question.choices), correct: question.correctAnswer),
+                   question: question)
+        case .trueFalse:
             guard let selectedChoice else { return }
             submit(selectedChoice == question.correctAnswer, question: question)
         case .written:
@@ -394,12 +415,13 @@ struct LearnRoundView: View {
     /// from a tint alone.
     private func multipleChoiceBody(_ question: LearnEngine.RoundQuestion) -> some View {
         VStack(spacing: 7) {
-            ForEach(Array((question.choices ?? []).enumerated()), id: \.offset) { index, choice in
+            let correct = ChoiceSpeech.correctPosition(in: ChoiceSpeech.distinct(question.choices), correct: question.correctAnswer)
+            ForEach(Array(ChoiceSpeech.distinct(question.choices).enumerated()), id: \.offset) { index, choice in
                 Button {
-                    toggleSelection(choice)
+                    toggleSelection(choice, at: index)
                 } label: {
                     HStack(alignment: .top, spacing: 11) {
-                        choiceMarker(choice, index: index, correct: question.correctAnswer)
+                        choiceMarker(index: index, correct: correct)
                         Text(choice)
                             .graspType(.body)
                             .foregroundStyle(GRASPColor.textPrimary)
@@ -412,77 +434,107 @@ struct LearnRoundView: View {
                     .padding(.vertical, 11)
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(choiceBackground(choice, correct: question.correctAnswer))
+                            .fill(choiceBackground(index, correct: correct))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .strokeBorder(
-                                choiceBorder(choice, correct: question.correctAnswer),
+                                choiceBorder(index, correct: correct),
                                 lineWidth: 1
                             )
                     )
                 }
                 .buttonStyle(.plain)
                 .disabled(isAnswered)
+                .choiceSpeech(position: index, text: choice, selected: selectedPosition,
+                              correct: correct, answered: isAnswered)
             }
         }
         .frame(maxWidth: 560)
     }
 
     @ViewBuilder
-    private func choiceMarker(_ choice: String, index: Int, correct: String) -> some View {
-        let letter = String(UnicodeScalar(65 + min(index, 25))!)
+    private func choiceMarker(index: Int, correct: Int?) -> some View {
+        let letter = ChoiceSpeech.letter(index)
         Group {
-            if isAnswered && choice == correct {
+            if isAnswered && index == correct {
                 Image(systemName: "checkmark").foregroundStyle(GRASPColor.success)
-            } else if isAnswered && choice == selectedChoice {
+            } else if isAnswered && index == selectedPosition {
                 Image(systemName: "xmark").foregroundStyle(GRASPColor.rejected)
             } else {
                 Text(letter)
                     .foregroundStyle(
-                        isPendingSelection(choice) ? GRASPColor.accent : GRASPColor.textTertiary
+                        isPendingSelection(index) ? GRASPColor.accent : GRASPColor.textTertiary
                     )
             }
         }
         .font(.graspUI(size: 11, weight: .semibold))
-        .frame(width: 17, height: 17)
+        // The box grows with the letter (it was clipped at accessibility
+        // sizes), capped so it stays a marker beside the text.
+        .dynamicTypeSize(...DynamicTypeSize.graspCap)
+        .padding(.horizontal, 2)
+        .frame(minWidth: 17, minHeight: 17)
         .background(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(isPendingSelection(choice) ? GRASPColor.accentSoft : GRASPColor.inset)
+                .fill(isPendingSelection(index) ? GRASPColor.accentSoft : GRASPColor.inset)
         )
         .padding(.top, 1)
     }
 
     /// Tapping the already-selected choice deselects it -- picking an
     /// answer isn't a one-way commitment until Submit.
-    private func toggleSelection(_ choice: String) {
-        guard !isAnswered else { return }
-        selectedChoice = (selectedChoice == choice) ? nil : choice
+    /// A to E or 1 to 5 selects that choice of a multiple-choice question (Return
+    /// then checks it). Typing into a written answer is left alone.
+    private func handleChoiceKey(_ press: KeyPress) -> KeyPress.Result {
+        guard !isAnswered, !isAtCheckpoint, !writtenFieldFocused, press.modifiers.isEmpty,
+              let question = currentQueue.first, question.type == .multipleChoice else { return .ignored }
+        let choices = ChoiceSpeech.distinct(question.choices)
+        let key = press.characters.lowercased()
+        let position: Int?
+        if let n = Int(key), (1...9).contains(n) { position = n - 1 }
+        else if key.count == 1, let ascii = key.unicodeScalars.first?.value, (97...105).contains(ascii) { position = Int(ascii) - 97 }
+        else { position = nil }
+        guard let position, position < choices.count else { return .ignored }
+        selectedChoice = choices[position]
+        selectedPosition = position
+        return .handled
     }
 
-    private func isPendingSelection(_ choice: String) -> Bool {
-        !isAnswered && selectedChoice == choice
+    /// `position` is set for a multiple-choice option, nil for True or False.
+    private func toggleSelection(_ choice: String, at position: Int? = nil) {
+        guard !isAnswered else { return }
+        if let position {
+            let deselect = selectedPosition == position
+            selectedPosition = deselect ? nil : position
+            selectedChoice = deselect ? nil : choice
+        } else {
+            selectedChoice = (selectedChoice == choice) ? nil : choice
+        }
+    }
+
+    private func isPendingSelection(_ position: Int) -> Bool {
+        !isAnswered && selectedPosition == position
     }
 
     /// Correctness uses the palette's own success teal and coral rather
     /// than raw system green/red (never yellow or a course color), so a graded question still looks
     /// like it belongs to this app.
-    private func choiceBackground(_ choice: String, correct: String) -> Color {
+    private func choiceBackground(_ position: Int, correct: Int?) -> Color {
         if isAnswered {
-            if choice == correct { return GRASPColor.successSoft }
-            if choice == selectedChoice { return GRASPColor.rejectedSoft }
+            if position == correct { return GRASPColor.successSoft }
+            if position == selectedPosition { return GRASPColor.rejectedSoft }
             return GRASPColor.surface
         }
-        return choice == selectedChoice ? GRASPColor.accentSoft : GRASPColor.surface
+        return position == selectedPosition ? GRASPColor.accentSoft : GRASPColor.surface
     }
 
-    private func choiceBorder(_ choice: String, correct: String) -> Color {
+    private func choiceBorder(_ position: Int, correct: Int?) -> Color {
         if isAnswered {
-            if choice == correct { return GRASPColor.success.opacity(0.55) }
-            if choice == selectedChoice { return GRASPColor.rejected.opacity(0.55) }
+            if position == correct { return GRASPColor.success.opacity(0.55) }
+            if position == selectedPosition { return GRASPColor.rejected.opacity(0.55) }
             return GRASPColor.hairline
         }
-        return isPendingSelection(choice) ? GRASPColor.accent : GRASPColor.hairline
+        return isPendingSelection(position) ? GRASPColor.accent : GRASPColor.hairline
     }
 
     private func trueFalseBody(_ question: LearnEngine.RoundQuestion) -> some View {
@@ -505,7 +557,7 @@ struct LearnRoundView: View {
         Button(label) { toggleSelection(label) }
             .buttonStyle(
                 GRASPVerdictButton(
-                    tint: isPendingSelection(label) ? GRASPColor.accent : GRASPColor.textSecondary
+                    tint: (!isAnswered && selectedChoice == label) ? GRASPColor.accent : GRASPColor.textSecondary
                 )
             )
             .disabled(isAnswered)
@@ -586,6 +638,7 @@ struct LearnRoundView: View {
 
     private func resetAnswerState() {
         selectedChoice = nil
+        selectedPosition = nil
         writtenAnswer = ""
         verdict = nil
         judged = nil

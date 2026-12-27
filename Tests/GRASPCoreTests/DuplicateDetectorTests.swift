@@ -123,6 +123,7 @@ struct DuplicateDetectorTests {
             return course.id
         }
         let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
         // isStudyWorthy requires at least 30 words in the reflowed body,
         // so this pads past that floor the same way ManualImportTests does.
         let note = """
@@ -377,6 +378,7 @@ struct DuplicateDetectorTests {
             return course.id
         }
         let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let note = """
         Sunk cost
         A cost that has already been incurred and cannot be recovered by
@@ -384,7 +386,7 @@ struct DuplicateDetectorTests {
         remaining choices in front of a person are ultimately weighed.
         """
         let url = dir.appendingPathComponent("Lecture.md")
-        try note.write(to: url, atomically: true, encoding: .utf8)
+        try note.write(to: url, atomically: false, encoding: .utf8)
         let scanner = VaultScanner(database: db)
 
         let first = try await scanner.importPaths([url], intoCourse: courseId)
@@ -397,7 +399,7 @@ struct DuplicateDetectorTests {
         // The same definition arriving from a different file: not skipped by
         // an unchanged-file hash, so only the duplicate guard can stop it.
         let other = dir.appendingPathComponent("Canvas-Summary.md")
-        try note.write(to: other, atomically: true, encoding: .utf8)
+        try note.write(to: other, atomically: false, encoding: .utf8)
         let again = try await scanner.importPaths([other], intoCourse: courseId)
         #expect(again.cardsCreated == 0)
         #expect(again.duplicatesSkipped == 1)

@@ -183,11 +183,11 @@ struct CalendarView: View {
 
             if mode != .agenda {
                 HStack(spacing: 4) {
-                    Button { step(-1) } label: { Image(systemName: "chevron.left") }
+                    Button { step(-1) } label: { Image(systemName: "chevron.left").accessibilityLabel(mode == .week ? "Previous week" : "Previous month") }
                         .buttonStyle(GRASPQuietButton())
                     Button("Today") { anchor = Date() }
                         .buttonStyle(GRASPQuietButton())
-                    Button { step(1) } label: { Image(systemName: "chevron.right") }
+                    Button { step(1) } label: { Image(systemName: "chevron.right").accessibilityLabel(mode == .week ? "Next week" : "Next month") }
                         .buttonStyle(GRASPQuietButton())
                 }
             }
@@ -475,7 +475,7 @@ private struct DayCell: View {
                 Spacer(minLength: 0)
                 if isHovering {
                     Button(action: onAdd) {
-                        Image(systemName: "plus")
+                        Image(systemName: "plus").accessibilityLabel("Add an event on this day")
                             .font(.graspUI(size: 9, weight: .semibold))
                             .foregroundStyle(GRASPColor.textTertiary)
                     }
@@ -586,7 +586,7 @@ private struct WeekColumn: View {
                 Spacer(minLength: 0)
                 if isHovering {
                     Button(action: onAdd) {
-                        Image(systemName: "plus")
+                        Image(systemName: "plus").accessibilityLabel("Add an event on this day")
                             .font(.graspUI(size: 10, weight: .semibold))
                             .foregroundStyle(GRASPColor.textTertiary)
                     }

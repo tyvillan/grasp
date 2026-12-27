@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# A newer push to the same branch or pull request cancels the run in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Package.swift says swift-tools-version 6.2, so Xcode 26 or newer. Pinned to
+  # 27.2, the same build (27B52) GRASP is developed and tested with locally.
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  # OCR tests need Vision models that a runner may not have; real-vault tests
+  # stay off unless GRASP_REAL_VAULT=1, which CI never sets.
+  GRASP_SKIP_OCR: "1"
+
+jobs:
+  core-and-app-tests:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: spm-tests-${{ runner.os }}-xcode27.2-${{ hashFiles('Package.resolved') }}
+          restore-keys: spm-tests-${{ runner.os }}-xcode27.2-
+      - name: swift test
+        run: swift test 2>&1 | tee swift-test.log
+      - name: Keep the test log
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: swift-test-log
+          path: swift-test.log
+
+  mac-build:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: spm-release-${{ runner.os }}-xcode27.2-${{ hashFiles('Package.resolved') }}
+          restore-keys: spm-release-${{ runner.os }}-xcode27.2-
+      # build.sh runs swift build -c release (universal), bundles the app with
+      # its fonts, icon and Mac widget, and signs it. A runner has no signing
+      # identity, so it falls back to an ad hoc signature: no secrets needed.
+      - name: build.sh
+        run: ./build.sh
+
+  ios-build:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build GRASPiOS for the simulator, unsigned
+        run: |
+          xcodebuild build \
+            -project GRASPiOS/GRASPiOS.xcodeproj \
+            -scheme GRASPiOS \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ios-dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+  # The core on Windows, through the same script a Windows machine uses. It
+  # downloads and builds SQLite itself and enters Visual Studio's environment,
+  # so it needs no input.
+  windows-core:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Swift
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257 # main as of 2026-10-29, the commit CI passed with
+        with:
+          # 6.2.1, the oldest Swift Package.swift accepts. 6.4.2 (the Mac's)
+          # dies on this runner with 0xC000001D, an illegal instruction, inside
+          # the toolchain itself before any GRASP code compiles.
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+      - name: Core tests
+        shell: pwsh
+        run: |
+          # grasp.cmd starts Windows PowerShell 5.1. From this pwsh step it would
+          # inherit PowerShell 7's module path, and 5.1 then can't load its own
+          # modules (Get-FileHash goes missing). A normal shell has no such mix.
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+          # The runner's Visual Studio 18 STL asserts on any Clang older than 22;
+          # Microsoft's own switch lets swift-crypto's C++ build with Swift's Clang.
+          scripts\windows\grasp.cmd test -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH 2>&1 | Tee-Object -FilePath windows-test.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            # The tail as an annotation, so the reason shows on the run's
+            # summary page as well as in the log.
+            # Each test issue or compiler error with the lines after it, which
+            # hold the values Swift Testing compared.
+            $cross = [string][char]0x00D7
+            $errors = Select-String -Path windows-test.log -Pattern "^\s*$cross |Expectation failed|Caught error|recorded an issue|: error:" -Context 0,14 |
+              Where-Object { $_.Line -match 'recorded an issue|: error:' } |
+              Select-Object -First 8 | ForEach-Object { @($_.Line.Trim()) + @($_.Context.PostContext | ForEach-Object { '  ' + $_.Trim() }) } |
+              Select-Object -Unique
+            $version = (swift --version 2>&1 | Select-Object -First 1)
+            $head = 'exit code ' + $code + (' (0x{0:X8})' -f $code) + ', ' + $version
+            $tail = (@($head) + @($errors) + '...' + (Get-Content windows-test.log -Tail 8)) -join '%0A'
+            Write-Output "::error title=windows-core failed::$tail"
+          }
+          exit $code
+      - name: Keep the test log
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: windows-test-log
+          path: windows-test.log

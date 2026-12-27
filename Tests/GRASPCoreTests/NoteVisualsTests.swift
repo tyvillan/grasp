@@ -7,6 +7,27 @@ import Foundation
 struct NoteVisualsTests {
     private func pipeline(_ v: NoteVisual) -> [String]? { if case .pipeline(let s) = v.kind { return s } else { return nil } }
 
+    @Test("a numbered outline is not drawn as a pipeline")
+    func numberedOutline() {
+        let raw = """
+        ## Something else
+
+        ARC 1 Reallocation → ARC 2 Production & organization → ARC 3 Income, time & uncertainty
+        """
+        #expect(NoteVisuals.visuals(in: raw).isEmpty)
+    }
+
+    @Test("arrows under a summary heading are an outline, not a process")
+    func summaryHeading() {
+        let raw = """
+        ## Slide Summary
+
+        Scarcity → choice → trade-offs → opportunity cost
+        """
+        #expect(NoteVisuals.visuals(in: raw).isEmpty)
+        #expect(NoteVisuals.visuals(in: "## How a sale works\n\nScarcity → choice → trade-offs").count == 1)
+    }
+
     @Test("an arrow chain in a code block is a pipeline, one stage per box")
     func fencedPipeline() {
         let raw = """

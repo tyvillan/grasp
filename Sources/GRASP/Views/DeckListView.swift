@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import GRASPCore
 
 /// A user-chosen display order for `DeckListView`'s list -- separate from
@@ -58,6 +59,11 @@ struct DeckListView: View {
     @State private var settingLectureDateFor: Deck?
     @State private var deletingDeck: Deck?
     @State private var dropTargetDeckId: String?
+    /// The row a dragged deck is hovering over, in the default order.
+    @State private var reorderTargetDeckId: String?
+    @State private var draggingDeckId: String?
+    /// The order the student dragged this course's decks into, saved on this device.
+    @State private var customOrderIds: [String] = []
     @Namespace private var selection
 
     /// Summed from `store.deckCounts`, the same per-deck counts every real
@@ -78,7 +84,8 @@ struct DeckListView: View {
     private var sortedDecks: [Deck] {
         switch sortOption {
         case .deckOrder:
-            return decks
+            // The default order, rearranged by whatever the user has dragged.
+            return DeckCustomOrder.apply(decks, saved: customOrderIds)
         case .alphabetical:
             return decks.sorted { NaturalOrder.isOrdered($0.name, before: $1.name) }
         case .dateAdded:
@@ -88,6 +95,24 @@ struct DeckListView: View {
         }
     }
 
+    /// Dropping a dragged deck on `target` puts it in that spot and saves the
+    /// whole visible order, so decks never move on their own afterwards.
+    /// Where the dragged deck would land relative to `id`: it takes the target's
+    /// place, so it ends above a target it came from below, and below one it came from above.
+    private func indicatorEdge(for id: String) -> VerticalEdge? {
+        guard sortOption == .deckOrder, reorderTargetDeckId == id, let dragging = draggingDeckId, dragging != id else { return nil }
+        let ids = sortedDecks.map(\.id)
+        guard let from = ids.firstIndex(of: dragging), let to = ids.firstIndex(of: id) else { return nil }
+        return from < to ? .bottom : .top
+    }
+
+    private func reorder(_ droppedId: String, onto target: String) {
+        let current = sortedDecks.map(\.id)
+        let updated = DeckCustomOrder.moving(droppedId, onto: target, in: current)
+        guard updated != current else { return }
+        customOrderIds = updated
+        DeckCustomOrder.save(updated, courseId: courseId)
+    }
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -106,7 +131,8 @@ struct DeckListView: View {
                     ForEach(sortedDecks) { deck in
                         let counts = store.deckCounts[deck.id] ?? (0, 0)
                         DeckListRow(isSelected: selectedDeckId == deck.id, namespace: selection,
-                                    isDropTarget: dropTargetDeckId == deck.id) {
+                                    isDropTarget: dropTargetDeckId == deck.id,
+                                    dropIndicator: indicatorEdge(for: deck.id)) {
                             DeckRow(name: deck.name, kicker: kickers[deck.id],
                                     cardCount: counts.cardCount, dueCount: counts.dueCount,
                                     understanding: store.deckUnderstanding[deck.id])
@@ -119,6 +145,10 @@ struct DeckListView: View {
                                 onDelete: { beginDelete(deck) }
                             )
                         }
+                        .modifier(ReorderDrag(
+                            enabled: sortOption == .deckOrder, deckId: deck.id,
+                            dragging: $draggingDeckId, target: $reorderTargetDeckId,
+                            onMove: { reorder($0, onto: deck.id) }))
                         .dropDestination(for: CardTransfer.self) { items, _ in
                             guard !items.isEmpty else { return false }
                             try? store.bulkMoveCards(items.flatMap(\.cardIds), toDeck: deck.id)
@@ -170,8 +200,15 @@ struct DeckListView: View {
                     }
                 }
                 .pickerStyle(.inline)
+                if sortOption == .deckOrder, !customOrderIds.isEmpty {
+                    Divider()
+                    Button("Reset Deck Order") {
+                        customOrderIds = []
+                        DeckCustomOrder.save([], courseId: courseId)
+                    }
+                }
             } label: {
-                Image(systemName: "arrow.up.arrow.down.circle")
+                Image(systemName: "arrow.up.arrow.down.circle").accessibilityLabel("Sort decks: \(sortOption.label)")
                     .font(.graspUI(size: 14))
                     .foregroundStyle(GRASPColor.textSecondary)
             }
@@ -180,7 +217,7 @@ struct DeckListView: View {
             .fixedSize()
             .help("Sort decks: \(sortOption.label)")
             Button(action: onNewDeck) {
-                Image(systemName: "plus.circle")
+                Image(systemName: "plus.circle").accessibilityLabel("New deck")
                     .font(.graspUI(size: 15))
                     .foregroundStyle(GRASPColor.textSecondary)
             }
@@ -193,6 +230,7 @@ struct DeckListView: View {
     }
 
     private func load() {
+        customOrderIds = DeckCustomOrder.load(courseId: courseId)
         decks = (try? store.decks(inCourse: courseId)) ?? []
         kickers = store.deckKickers(for: decks)
         exams = store.guidedExams(courseId: courseId)
@@ -321,35 +359,45 @@ private struct DeckListRow<Content: View>: View {
     let isSelected: Bool
     let namespace: Namespace.ID
     var isDropTarget = false
+    var dropIndicator: VerticalEdge?
     @ViewBuilder let content: () -> Content
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            content()
-                .foregroundStyle(GRASPColor.textPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(isDropTarget ? GRASPColor.accentSoft
-                              : isSelected ? GRASPColor.surfaceRaised
-                              : hovering ? GRASPColor.surfaceRaised.opacity(0.6) : .clear)
-                )
-                .overlay(alignment: .leading) {
-                    if isSelected {
-                        Capsule().fill(GRASPColor.brand)
-                            .frame(width: 3, height: 18)
-                            .offset(x: -5)
-                            .matchedGeometryEffect(id: "deck-selection", in: namespace)
-                    }
+        // A tap gesture, not a Button: a Button swallows the mouse-down, so a
+        // drag on the row (custom deck order) never started.
+    content()
+            .foregroundStyle(GRASPColor.textPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isDropTarget ? GRASPColor.accentSoft
+                          : isSelected ? GRASPColor.surfaceRaised
+                          : hovering ? GRASPColor.surfaceRaised.opacity(0.6) : .clear)
+            )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    Capsule().fill(GRASPColor.brand)
+                        .frame(width: 3, height: 18)
+                        .offset(x: -5)
+                        .matchedGeometryEffect(id: "deck-selection", in: namespace)
                 }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+            }
+                .overlay(alignment: dropIndicator == .top ? .top : .bottom) {
+                if dropIndicator != nil {
+                    Capsule().fill(GRASPColor.brand)
+                        .frame(height: 3)
+                        .padding(.horizontal, 6)
+                        .offset(y: dropIndicator == .top ? -2 : 2)
+                }
+            }
+            .contentShape(Rectangle())
+        .onTapGesture(perform: action)
         .onHover { hovering = $0 }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+        .accessibilityAction(.default, action)
     }
 }

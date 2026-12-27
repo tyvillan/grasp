@@ -118,7 +118,7 @@ struct FigureTransport: View {
             Button {
                 isPlaying ? stop() : play()
             } label: {
-                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill").accessibilityLabel(isPlaying ? "Pause" : "Play")
                     .font(.graspUI(size: 11, weight: .semibold))
                     .frame(width: 22, height: 22)
             }
@@ -127,7 +127,7 @@ struct FigureTransport: View {
             .help(isPlaying ? "Pause" : "Play")
 
             if isStepped {
-                Button { jump(by: -1) } label: { Image(systemName: "backward.frame.fill") }
+                Button { jump(by: -1) } label: { Image(systemName: "backward.frame.fill").accessibilityLabel("Previous step") }
                     .buttonStyle(.plain)
                     .foregroundStyle(GRASPColor.textTertiary)
                     .disabled(progress <= 0)
@@ -142,7 +142,7 @@ struct FigureTransport: View {
             .tint(GRASPColor.accent)
 
             if isStepped {
-                Button { jump(by: 1) } label: { Image(systemName: "forward.frame.fill") }
+                Button { jump(by: 1) } label: { Image(systemName: "forward.frame.fill").accessibilityLabel("Next step") }
                     .buttonStyle(.plain)
                     .foregroundStyle(GRASPColor.textTertiary)
                     .disabled(progress >= length)

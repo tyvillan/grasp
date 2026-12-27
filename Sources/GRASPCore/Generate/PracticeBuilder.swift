@@ -44,6 +44,13 @@ public enum ProblemBuilder {
             throw rejected("that kind of question isn't written by the model")
         case .multipleChoice:
             guard draft.choices.count == 4, let correct = draft.correct else { throw rejected("the options weren't four choices with one answer") }
+            // Checked before the second opinion, which costs a model call. A
+            // refusal ("the notes don't cover this") is often the long option
+            // too; it is dropped later as unclear, so leave it to that check.
+            let refusal = CardQuality.problem(front: prompt, back: draft.choices[correct]) == .refusal
+            guard refusal || !ChoiceBalance.correctStandsOut(draft.choices, correct: correct) else {
+                throw rejected("the right answer gave itself away by being much longer than the others")
+            }
             guard let second = await generator.solveMultipleChoice(prompt: prompt, choices: draft.choices) else {
                 throw rejected("a second opinion on the answer wasn't available")
             }
@@ -170,7 +177,7 @@ public enum PracticeBuilder {
         let budget = max(300, min(generator.overviewContextWordBudget, 900))
         let deckIds = request.deckIds
         let style = request.style
-        let sources = (try? await database.queue.read { try sources(forDecks: deckIds, style: style, wordBudget: budget, db: $0) }) ?? []
+        let sources = (try? await database.queue.read { try Self.sources(forDecks: deckIds, style: style, wordBudget: budget, db: $0) }) ?? []
         guard !sources.isEmpty else { outcome.notCodeDecks = ["these decks"]; return outcome }
 
         // Code needs a compiler; math and economics need Python for their

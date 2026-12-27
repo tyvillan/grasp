@@ -6,6 +6,8 @@ struct CoursesView: View {
     @Environment(AppStore.self) private var store
     @State private var openedCourse: Course?
     @State private var importing = false
+    @State private var endingTerm: Semester?
+    @AppStorage("coursesPastTermsOpen") private var pastTermsOpen = false
 
     var body: some View {
         List {
@@ -17,6 +19,13 @@ struct CoursesView: View {
                         ? "Sign in from Settings to bring your library over from your Mac."
                         : "Your library is on its way. It appears here as soon as it has synced.")
                 )
+                if store.offersSampleNotes {
+                    Section {
+                        TrySampleNotesCard { _, _ in store.startTutorialOnSampleDeck() }
+                            .padding(.vertical, 6)
+                    }
+                    .graspSection()
+                }
             }
             Section {
                 NavigationLink {
@@ -34,18 +43,23 @@ struct CoursesView: View {
                 }
             }
             .graspSection()
-            ForEach(semesterSections, id: \.title) { section in
-                Section(section.title) {
-                    ForEach(section.courses) { course in
-                        NavigationLink {
-                            CourseView(course: course)
-                        } label: {
-                            CourseRow(course: course, counts: counts(for: course))
-                        }
-                    }
+            if let term = store.currentTerm {
+                Section {
+                    courseRows(store.courses(inSemester: term.id))
+                } header: {
+                    termHeader(term.name, action: "End semester", accessibility: "End \(term.name)") { endingTerm = term }
                 }
                 .graspSection()
             }
+            ForEach(store.nonTermSemesters) { semester in
+                Section(semester.name) { courseRows(store.courses(inSemester: semester.id)) }
+                    .graspSection()
+            }
+            if !store.unfiledCourses.isEmpty {
+                Section("No timeline") { courseRows(store.unfiledCourses) }
+                    .graspSection()
+            }
+            pastTerms
         }
         .graspList()
         .tutorialTrailingBarTarget(.importNotes, width: 44)
@@ -63,22 +77,74 @@ struct CoursesView: View {
             }
         }
         .sheet(isPresented: $importing) { ImportScreen() }
+        .endTermConfirmation($endingTerm)
     }
 
-    /// Newest semester first; undated ones ("Other") and courses with no
-    /// semester last.
-    private var semesterSections: [(title: String, courses: [Course])] {
-        let ordered = store.semesters.sorted { a, b in
-            let aUndated = a.sortKey == Int.max, bUndated = b.sortKey == Int.max
-            if aUndated != bUndated { return !aUndated }
-            return a.sortKey > b.sortKey
+    private func courseRows(_ courses: [Course]) -> some View {
+        ForEach(courses) { course in
+            NavigationLink {
+                CourseView(course: course)
+            } label: {
+                CourseRow(course: course, counts: counts(for: course))
+            }
         }
-        var sections = ordered.compactMap { semester -> (String, [Course])? in
-            guard let courses = store.coursesBySemester[semester.id], !courses.isEmpty else { return nil }
-            return (semester.name, courses)
+    }
+
+    private func termHeader(_ title: String, action: String, accessibility: String, perform: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Button(action, action: perform)
+                .font(.graspUI(size: 13, weight: .medium))
+                .foregroundStyle(GRASPColor.textSecondary)
+                .textCase(nil)
+                .accessibilityLabel(accessibility)
         }
-        if let loose = store.coursesBySemester[nil], !loose.isEmpty { sections.append(("Other", loose)) }
-        return sections
+    }
+
+    /// Every older term behind one row, like the Mac sidebar.
+    @ViewBuilder
+    private var pastTerms: some View {
+        let terms = store.pastTerms
+        if !terms.isEmpty {
+            let count = terms.reduce(0) { $0 + store.courses(inSemester: $1.id).count }
+            Section {
+                Button {
+                    withAnimation(Motion.snappy) { pastTermsOpen.toggle() }
+                } label: {
+                    HStack {
+                        Text("Past terms").graspType(.rowTitle).foregroundStyle(GRASPColor.textPrimary)
+                        Spacer()
+                        Text("\(count) course\(count == 1 ? "" : "s")")
+                            .graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
+                        Image(systemName: "chevron.right")
+                            .font(.graspUI(size: 12, weight: .semibold))
+                            .foregroundStyle(GRASPColor.textTertiary)
+                            .rotationEffect(.degrees(pastTermsOpen ? 90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(pastTermsOpen ? "Hide past terms" : "Show past terms, \(count) courses")
+            }
+            .graspSection()
+            if pastTermsOpen {
+                ForEach(terms) { term in
+                    Section {
+                        courseRows(store.courses(inSemester: term.id))
+                    } header: {
+                        if term.id == store.reopenableTerm?.id {
+                            termHeader(term.name, action: "Make current", accessibility: "Make \(term.name) current again") {
+                                try? store.reopenTerm(term)
+                            }
+                        } else {
+                            Text(term.name)
+                        }
+                    }
+                    .graspSection()
+                }
+            }
+        }
     }
 
     private func counts(for course: Course) -> (cards: Int, due: Int) {
@@ -97,7 +163,10 @@ private struct CourseRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(course.name).graspType(.rowTitle).foregroundStyle(GRASPColor.textPrimary)
+                HStack(spacing: 6) {
+                    Text(course.name).graspType(.rowTitle).foregroundStyle(GRASPColor.textPrimary)
+                    if SampleNotes.isSample(course) { SampleTag() }
+                }
                 Text("\(counts.cards) cards" + (course.code.map { " · \($0)" } ?? ""))
                     .graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
             }
@@ -141,6 +210,7 @@ struct SyncIndicator: View {
 /// A course's decks, with "All Cards" first -- the same scopes as the Mac.
 struct CourseView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     let course: Course
     @State private var openedDeck: DeckRoute?
     @State private var openedExam: String?
@@ -153,6 +223,12 @@ struct CourseView: View {
         let exams = store.guidedExams(courseId: course.id)
         let kickers = store.deckKickers(for: decks)
         List {
+            if SampleNotes.isSample(course) {
+                Section {
+                    SampleCourseBar(courseId: course.id) { dismiss() }
+                }
+                .graspSection()
+            }
             Section {
                 NavigationLink {
                     DeckScreen(route: DeckRoute(scope: .course(course.id), name: "All Cards"))
@@ -290,12 +366,10 @@ private struct DeckRow: View {
     }
 }
 
-/// Lets the student assign a lecture date by hand when a deck's notes
-/// carry none to extract -- the iPhone counterpart to the Mac's sheet of
-/// the same name in `Sources/GRASP/Views/DeckActions.swift`. Never shown
-/// as overriding an extracted date: `AppStore.deckKickers` always prefers
-/// the extracted one, so this only ever fills in where extraction found
-/// nothing.
+/// Lets the student set a deck's lecture date or range by hand -- the iPhone
+/// counterpart to the Mac's sheet of the same name in
+/// `Sources/GRASP/Views/DeckActions.swift`. It wins over the date read from
+/// the deck's notes, and clearing it brings the notes' date back.
 private struct DeckLectureDateSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -324,7 +398,7 @@ private struct DeckLectureDateSheet: View {
                         DatePicker("Ends", selection: $endDate, in: date..., displayedComponents: .date)
                     }
                 } footer: {
-                    Text("Shown in the deck list when GRASP can't read a date from this deck's notes.")
+                    Text("Shown in the deck list instead of the date GRASP reads from this deck's notes. Clear it to go back to the notes' date.")
                 }
                 if deck.manualLessonDate != nil {
                     Section {

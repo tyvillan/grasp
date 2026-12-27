@@ -119,6 +119,14 @@ public struct CloudGenerator: CardGenerator {
         )
     }
 
+    public func generateCharts(
+        noteTitle: String, courseName: String, noteContext: String, sectionHeadings: [String]
+    ) async -> [GeneratedChart] {
+        await pipeline.generateCharts(
+            noteTitle: noteTitle, courseName: courseName, noteContext: noteContext, sectionHeadings: sectionHeadings
+        )
+    }
+
     public func generateStudyGuidePart(
         deckName: String, courseName: String, noteContext: String, cardTerms: [String], problemCount: Int
     ) async -> GeneratedGuidePart {
@@ -479,6 +487,21 @@ public struct FallbackGenerator: CardGenerator {
             local: {
                 await local.generateFigures(noteTitle: noteTitle, courseName: courseName, noteContext: noteContext,
                                             sectionHeadings: sectionHeadings)
+            }
+        )
+    }
+
+    public func generateCharts(
+        noteTitle: String, courseName: String, noteContext: String, sectionHeadings: [String]
+    ) async -> [GeneratedChart] {
+        await run(
+            cloud: {
+                await cloud.generateCharts(noteTitle: noteTitle, courseName: courseName, noteContext: noteContext,
+                                           sectionHeadings: sectionHeadings)
+            },
+            local: {
+                await local.generateCharts(noteTitle: noteTitle, courseName: courseName, noteContext: noteContext,
+                                           sectionHeadings: sectionHeadings)
             }
         )
     }

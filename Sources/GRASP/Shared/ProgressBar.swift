@@ -12,6 +12,8 @@ struct ProgressBar: View {
     var checkpoints: Int = 0
     var tint: Color = GRASPColor.brand
     var height: CGFloat = 7
+    /// What VoiceOver calls the bar; its value is read as a percentage.
+    var spokenLabel = "Progress"
 
     var body: some View {
         GeometryReader { geo in
@@ -34,6 +36,10 @@ struct ProgressBar: View {
             }
         }
         .frame(height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenLabel)
+        .accessibilityValue("\(Int((fraction * 100).rounded())) percent")
+        .accessibilityAddTraits(.updatesFrequently)
     }
 
     /// Marks sit *under* the fill, so a completed segment simply covers

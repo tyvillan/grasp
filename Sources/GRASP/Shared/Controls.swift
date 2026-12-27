@@ -121,6 +121,8 @@ struct PreviewChip: View {
         .foregroundStyle(tint)
         .padding(.horizontal, 7).padding(.vertical, 2)
         .background(tintSoft, in: Capsule())
+        // A chip never wraps, so it stops growing at XXXL.
+        .graspTypeCap()
     }
 }
 
@@ -243,6 +245,14 @@ struct BackBar: View {
 /// all". Never used for a non-AI action.
 enum AIGlyph {
     static let symbol = "sparkles"
+    /// What VoiceOver says for the sparkle.
+    static let spokenLabel = "AI"
+
+    /// The sparkle as an image that VoiceOver reads as "AI". Use this rather
+    /// than `AIGlyph.image`, which reads "sparkles".
+    static var image: some View {
+        Image(systemName: symbol).accessibilityLabel(spokenLabel)
+    }
 }
 
 #if os(macOS)
@@ -558,7 +568,7 @@ private struct GRASPMenuList: View {
             // column, so every title lines up.
             ZStack {
                 if ai {
-                    Image(systemName: AIGlyph.symbol).foregroundStyle(GRASPColor.accent)
+                    AIGlyph.image.foregroundStyle(GRASPColor.accent)
                 } else if let systemImage {
                     Image(systemName: systemImage).foregroundStyle(destructive ? GRASPColor.rejected : GRASPColor.textSecondary)
                 }
