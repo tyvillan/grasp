@@ -62,11 +62,18 @@ struct StudyGuidesScreen: View {
             }
         }
         .sheet(isPresented: Binding(get: { choosingCourse }, set: { if $0 != choosingCourse { choosingCourse = $0 } })) {
-            GuideCourseSheet(groups: library.sidebarGroups.current, choose: { course in
+            GuideCourseSheet(groups: guideCourses, choose: { course in
                 choosingCourse = false
                 addGuide(to: course, exam: nil)
             }, close: { choosingCourse = false })
         }
+    }
+
+    /// The sidebar's courses. Between terms, the one that just ended stays
+    /// first, or the sheet would offer no term course at all.
+    private var guideCourses: [CourseGroup] {
+        let groups = library.sidebarGroups
+        return groups.past.filter { $0.control == .makeCurrent } + groups.current
     }
 
     /// The Mac's filter and order: a course shows when it has a guide or an
@@ -249,7 +256,7 @@ struct StudyGuidesScreen: View {
 /// Which course a new guide goes into: this term's courses and the
 /// catch-all groups, as the sidebar lists them.
 private struct GuideCourseSheet: View {
-    let groups: [(title: String, courses: [Course])]
+    let groups: [CourseGroup]
     let choose: (Course) -> Void
     let close: () -> Void
 
@@ -263,7 +270,7 @@ private struct GuideCourseSheet: View {
                 .font(GRASPFont.meta)
                 .foregroundColor(GRASPColor.textTertiary)
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(groups, id: \.title) { group in
+                ForEach(groups, id: \.id) { group in
                     SectionLabel(group.title).padding(.top, 12).padding(.bottom, 4)
                     ForEach(group.courses, id: \.id) { course in
                         HStack(spacing: 10) {

@@ -243,9 +243,14 @@ struct Sidebar: View {
     @Environment(\.chooseFile) var chooseFile
     @State var addingCourse = false
     @State var pastTermsOpen = false
+    /// The term whose "End semester" was clicked, while its sheet is up.
+    @State var endingTerm: CourseGroup?
 
     var body: some View {
         let groups = library.sidebarGroups
+        let pastOpen = isPastOpen(groups.past)
+        // Read here: state read only inside a sheet's Binding isn't tracked.
+        let isEnding = endingTerm != nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Rectangle().fill(GRASPColor.brand).frame(width: 16.0, height: 16.0).cornerRadius(3)
@@ -266,12 +271,12 @@ struct Sidebar: View {
                     SidebarRow(title: "Study guides", dot: nil, isSelected: isStudyGuides) { route = .studyGuides }
                     SidebarRow(title: "Library", dot: nil, isSelected: route == .library) { route = .library }
                     SidebarRow(title: "Search", dot: nil, isSelected: route == .search) { route = .search }
-                    ForEach(groups.current, id: \.title) { section in
-                        groupLabel(section.title)
-                        courseRows(section.courses)
+                    ForEach(groups.current, id: \.id) { group in
+                        groupLabel(group)
+                        courseRows(group.courses)
                     }
                     if !groups.past.isEmpty {
-                        pastTerms(groups.past)
+                        pastTerms(groups.past, open: pastOpen)
                     }
                 }
                 .padding(.horizontal, 10)
@@ -280,7 +285,7 @@ struct Sidebar: View {
             .overlay(alignment: .bottom) {
                 // More below: the list's last rows fade into the strip under
                 // it, only while the list is taller than its room.
-                if Self.listHeight(groups: groups, pastTermsOpen: pastTermsOpen) > room {
+                if Self.listHeight(groups: groups, pastTermsOpen: pastOpen) > room {
                     ScrollFade()
                 }
             }
@@ -313,6 +318,11 @@ struct Sidebar: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 14)
+            .sheet(isPresented: Binding(get: { isEnding }, set: { if !$0, endingTerm != nil { endingTerm = nil } })) {
+                if let endingTerm {
+                    EndTermSheet(library: library, group: endingTerm) { self.endingTerm = nil }
+                }
+            }
         }
         .sheet(isPresented: $addingCourse) {
             OrganizeSheetView(library: library, sheet: .newCourse,
@@ -321,32 +331,49 @@ struct Sidebar: View {
         }
     }
 
-    /// About how tall the list is, from its rows (36 pt a row, 54 for a
-    /// course name that wraps, 43 a group label, 50 the Past terms row).
+    /// About how tall the list is, from its rows as they draw (36 pt a row,
+    /// 54 for a course name that wraps, 39 a group label, 51 Past terms).
     /// SwiftCrossUI can't report a scroll view's content height, so this
     /// errs tall: a name over 22 characters counts as two lines.
-    static func listHeight(groups: (current: [(title: String, courses: [Course])],
-                                    past: [(title: String, courses: [Course])]),
-                           pastTermsOpen: Bool) -> Double {
-        var height = 5 * 38.0 + 12
-        for group in groups.current {
-            height += 43
-            height += group.courses.reduce(0) { $0 + ($1.name.count > 22 ? 56.0 : 38.0) }
+    /// "End semester" and "Make current" share their label's line, so they
+    /// add nothing; a term that has ended is counted under Past terms.
+    static func listHeight(groups: SidebarGroups, pastTermsOpen: Bool) -> Double {
+        func height(_ group: CourseGroup) -> Double {
+            group.courses.reduce(39) { $0 + ($1.name.count > 22 ? 54.0 : 36.0) }
         }
+        var total = 5 * 36.0 + 12
+        for group in groups.current { total += height(group) }
         if !groups.past.isEmpty {
-            height += 50
-            if pastTermsOpen {
-                for term in groups.past { height += 43 + Double(term.courses.count) * 38 }
-            }
+            total += 51
+            if pastTermsOpen { for term in groups.past { total += height(term) } }
         }
-        return height
+        return total
     }
 
-    private func groupLabel(_ title: String) -> some View {
-        SectionLabel(title)
-            .padding(.leading, 12)
-            .padding(.top, 18)
-            .padding(.bottom, 4)
+    /// A group's label, with one quiet text control at its trailing edge for
+    /// a term that can be ended or made current again.
+    private func groupLabel(_ group: CourseGroup) -> some View {
+        HStack(spacing: 8) {
+            SectionLabel(group.title)
+            Spacer()
+            if let control = group.control {
+                Text(control == .end ? "End semester" : "Make current")
+                    .font(Font.system(size: 12, weight: .medium))
+                    .foregroundColor(GRASPColor.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .onTapGesture {
+                        switch control {
+                        case .end: endingTerm = group
+                        case .makeCurrent: if let semester = group.semester { library.reopenTerm(semester) }
+                        }
+                    }
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 12)
+        .padding(.top, 18)
+        .padding(.bottom, 4)
     }
 
     private func courseRows(_ courses: [Course]) -> some View {
@@ -361,12 +388,15 @@ struct Sidebar: View {
         }
     }
 
-    /// Every older term behind one row, open while a course inside it is
-    /// the current page.
+    /// Past terms stay open while a course inside them is the current page.
+    private func isPastOpen(_ terms: [CourseGroup]) -> Bool {
+        pastTermsOpen || terms.contains { $0.courses.contains { route == .course($0.id) } }
+    }
+
+    /// Every older term behind one row.
     @ViewBuilder
-    private func pastTerms(_ terms: [(title: String, courses: [Course])]) -> some View {
+    private func pastTerms(_ terms: [CourseGroup], open: Bool) -> some View {
         let count = terms.reduce(0) { $0 + $1.courses.count }
-        let open = pastTermsOpen || terms.contains { $0.courses.contains { route == .course($0.id) } }
         HStack(spacing: 8) {
             Text(open ? "\u{2304}" : "\u{203A}")
                 .font(Font.system(size: 13))
@@ -383,8 +413,8 @@ struct Sidebar: View {
         .padding(.top, 16)
         .onTapGesture { pastTermsOpen = !open }
         if open {
-            ForEach(terms, id: \.title) { term in
-                groupLabel(term.title)
+            ForEach(terms, id: \.id) { term in
+                groupLabel(term)
                 courseRows(term.courses)
             }
         }
