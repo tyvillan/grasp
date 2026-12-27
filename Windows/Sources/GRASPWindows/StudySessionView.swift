@@ -80,6 +80,9 @@ struct FlashcardSession: View {
     var deckIds: [String] = []
     @State var queue: [Card]
     @State var missed: Set<String> = []
+    /// Cards already answered this session. Going back to one and answering
+    /// again only moves on: a second mark would schedule it twice.
+    @State var marked: Set<String> = []
     @State var index = 0
     @State var isFlipped = false
     @State var understood = 0
@@ -149,10 +152,7 @@ struct FlashcardSession: View {
         case .left: if index > 0 { index -= 1; isFlipped = false }
         case .right: if index < queue.count - 1 { index += 1; isFlipped = false }
         case .character("e"): editing = CardEditorTarget(card: queue[index], deckId: nil)
-        case .character("s"):
-            library.setStatus([queue[index].id], to: .suspended)
-            queue.remove(at: index)
-            isFlipped = false
+        case .character("s"): suspendCurrent()
         case .escape:
             timer.reset()
             finish()
@@ -189,11 +189,7 @@ struct FlashcardSession: View {
                     if index > 0 { index -= 1; isFlipped = false }
                 }
                 QuietLink(title: "Edit card") { editing = CardEditorTarget(card: queue[index], deckId: nil) }
-                QuietLink(title: "Suspend") {
-                    library.setStatus([queue[index].id], to: .suspended)
-                    queue.remove(at: index)
-                    isFlipped = false
-                }
+                QuietLink(title: "Suspend") { suspendCurrent() }
                 Spacer()
                 QuietLink(title: "Skip ›") {
                     if index < queue.count - 1 { index += 1; isFlipped = false }
@@ -243,12 +239,27 @@ struct FlashcardSession: View {
 
     private func submit(_ knewIt: Bool) {
         guard index < queue.count else { return }
-        library.mark(queue[index].id, understood: knewIt)
-        if knewIt { understood += 1 } else { toReview += 1; missed.insert(queue[index].id) }
-        timer.countCard()
+        let cardId = queue[index].id
+        // The Mac's rule (`FlashcardStudyView.submitMastery`): the first
+        // answer counts, for the schedule, the tallies and the timer.
+        if !marked.contains(cardId) {
+            // Not saved: stay on the card, so the answer can be given again.
+            guard library.mark(cardId, understood: knewIt) else { return }
+            marked.insert(cardId)
+            if knewIt { understood += 1 } else { toReview += 1; missed.insert(cardId) }
+            timer.countCard()
+        }
         index += 1
         isFlipped = false
         // The deck's done: the timer stops with it rather than running on.
+        if index >= queue.count { timer.pause() }
+    }
+
+    private func suspendCurrent() {
+        guard index < queue.count else { return }
+        library.setStatus([queue[index].id], to: .suspended)
+        queue.remove(at: index)
+        isFlipped = false
         if index >= queue.count { timer.pause() }
     }
 

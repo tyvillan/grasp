@@ -25,7 +25,11 @@ final class Account {
     private let supportDirectory: URL
     private let onRemoteChanges: () -> Void
     private var loop: Task<Void, Never>?
+    /// Waiting out `afterChange`; each new change starts the wait again.
     private var pendingSync: Task<Void, Never>?
+    /// The sync that wait led to. Kept apart from `pendingSync`, so a change
+    /// made meanwhile doesn't cancel it halfway.
+    private var changeSync: Task<Void, Never>?
 
     /// How often a signed-in library syncs on its own, and how long after a
     /// local change -- the Mac's intervals.
@@ -48,7 +52,8 @@ final class Account {
 
         if restored != nil, (try? engine.status().enabled) == true {
             start()
-        }    }
+        }
+    }
 
     // MARK: - Signing in
 
@@ -156,6 +161,7 @@ final class Account {
     func stop() {
         loop?.cancel()
         pendingSync?.cancel()
+        changeSync?.cancel()
         linkWatch?.cancel()
     }
 
@@ -163,6 +169,7 @@ final class Account {
     func signOut() async {
         loop?.cancel()
         pendingSync?.cancel()
+        changeSync?.cancel()
         await auth.signOut()
         try? engine.disable()
         profile.account = nil
@@ -185,6 +192,9 @@ final class Account {
             loop?.cancel()
             email = nil
             status = "Signed out. Sign in again to keep syncing."
+        } catch where Task.isCancelled || error is CancellationError {
+            // Stopped on purpose (signing out, switching profile): nothing
+            // went wrong, so say nothing.
         } catch {
             status = Self.describe(error)
         }
@@ -197,8 +207,11 @@ final class Account {
         pendingSync?.cancel()
         pendingSync = Task { [weak self] in
             try? await Task.sleep(for: Self.afterChange)
-            guard !Task.isCancelled else { return }
-            await self?.syncNow()
+            guard !Task.isCancelled, let self else { return }
+            // One is running already and may have read past this change:
+            // wait again rather than leave it for the two-minute sync.
+            if self.isSyncing { return self.noteLocalChange() }
+            self.changeSync = Task { [weak self] in await self?.syncNow() }
         }
     }
 

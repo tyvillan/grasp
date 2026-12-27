@@ -23,10 +23,22 @@ enum ConsoleOutput {
         guard !hasUsableHandle(STD_OUTPUT_HANDLE) || !hasUsableHandle(STD_ERROR_HANDLE) else { return }
         guard let folder = try? Library.supportDirectory() else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let path = folder.appendingPathComponent("GRASPWindows.log").path
+        let log = folder.appendingPathComponent("GRASPWindows.log")
+        let path = log.path
+        // Opening it below empties it, and with it the report of a crash
+        // that made someone start GRASP again. Keep one launch back.
+        if let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int, size > 0 {
+            let previous = folder.appendingPathComponent("GRASPWindows.previous.log")
+            try? FileManager.default.removeItem(at: previous)
+            try? FileManager.default.copyItem(at: log, to: previous)
+        }
         var reopened: UnsafeMutablePointer<FILE>?
+        // One open file for both. `freopen_s` won't share it, so opening the
+        // log a second time for stderr failed (error 13), and every crash
+        // report was lost. NUL only gives stderr a descriptor to replace.
         guard freopen_s(&reopened, path, "w", stdout) == 0,
-              freopen_s(&reopened, path, "a", stderr) == 0 else { return }
+              freopen_s(&reopened, "NUL", "w", stderr) == 0,
+              _dup2(_fileno(stdout), _fileno(stderr)) == 0 else { return }
         setvbuf(stdout, nil, _IOLBF, 1024)
         // Unbuffered, so the last words before a crash reach the file.
         setvbuf(stderr, nil, _IONBF, 0)

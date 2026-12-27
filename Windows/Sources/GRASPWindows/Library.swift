@@ -121,11 +121,13 @@ final class Library {
         account = Account(database: database, profile: profile, supportDirectory: support) { [weak self] in
             self?.reload()
         }
+        startClock()
     }
 
     /// Leaving this profile for another: stop syncing and any AI runs, so
     /// nothing keeps writing to a library no longer on screen.
     func close() {
+        clock?.cancel()
         account.stop()
         for job in overviewJobs.values { job.stop() }
         for job in cardJobs.values { job.stop() }
@@ -214,7 +216,44 @@ final class Library {
                 .fetchAll(db)
                 .map(\.folderPath)
         }
+        loaded = (Calendar.current.startOfDay(for: now), dueCount(at: now))
         revision += 1
+    }
+
+    // MARK: - Time passing
+
+    /// The day and the number of due cards the screens now show.
+    @ObservationIgnored private var loaded: (day: Date, due: Int) = (.distantPast, 0)
+    @ObservationIgnored private var clock: Task<Void, Never>?
+
+    /// Cards fall due and days turn over while the window just sits open;
+    /// nothing else reloads then, so Home kept yesterday's date, plan and
+    /// counts. Looks once a minute (one counting query) and reloads only
+    /// when something moved, and never in the middle of a session, which
+    /// reloads when it ends.
+    private func startClock() {
+        clock = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, let self else { return }
+                self.reloadIfTimeMoved()
+            }
+        }
+    }
+
+    private func reloadIfTimeMoved(now: Date = Date()) {
+        guard ![FeedbackScreen.study, .learn, .test].contains(FeedbackScreen.current) else { return }
+        let day = Calendar.current.startOfDay(for: now)
+        if day != loaded.day || dueCount(at: now) != loaded.due { reload() }
+    }
+
+    private func dueCount(at now: Date) -> Int {
+        (try? database.queue.read { db in
+            try Card.filter(Column("deletedAt") == nil)
+                .filter(Column("status") == CardStatus.active.rawValue)
+                .filter(Column("due") <= now)
+                .fetchCount(db)
+        }) ?? 0
     }
 
     /// Sets, or with nil clears, the lecture date a deck shows when its notes
@@ -225,10 +264,29 @@ final class Library {
 
     /// Runs a write, then reloads and schedules a sync, as every change does.
     private func change(_ body: (Database) throws -> Void) {
-        try? database.queue.write { try body($0) }
+        write(body)
         reload()
         account?.noteLocalChange()
     }
+
+    /// A write that fails says so in the sidebar and the log. It used to be
+    /// dropped without a word, so a lost answer looked like a saved one.
+    /// The next save that works takes the message away.
+    @discardableResult
+    private func write(_ body: (Database) throws -> Void) -> Bool {
+        do {
+            try database.queue.write { try body($0) }
+            if status == Self.saveProblem { status = nil }
+            return true
+        } catch {
+            status = Self.saveProblem
+            // The C stream, which `ConsoleOutput` points at the log file.
+            fputs("save failed: \(error)\n", stderr)
+            return false
+        }
+    }
+
+    private static let saveProblem = "Your last change couldn't be saved. Try it again."
 
     /// A course's name, archived ones included (an exam keeps its label).
     func courseName(_ courseId: String) -> String? {
@@ -350,9 +408,7 @@ final class Library {
     }
 
     func approveDrafts(inDecks deckIds: [String]) {
-        try? database.queue.write { try Study.approveDrafts(inDecks: deckIds, db: $0) }
-        reload()
-        account.noteLocalChange()
+        change { try Study.approveDrafts(inDecks: deckIds, db: $0) }
     }
 
     // Answers during a session are saved at once but the library isn't
@@ -360,9 +416,11 @@ final class Library {
     // deck page behind the session, which made every answer lag.
 
     /// Saves one answer and schedules a sync, without a reload.
-    private func record(_ body: (Database) throws -> Void) {
-        try? database.queue.write { try body($0) }
+    @discardableResult
+    private func record(_ body: (Database) throws -> Void) -> Bool {
+        let saved = write(body)
         account.noteLocalChange()
+        return saved
     }
 
     /// Home's per-deck figures, with when each was last studied.
@@ -399,7 +457,8 @@ final class Library {
     }
 
     /// "I Know This" / "Needs Review".
-    func mark(_ cardId: String, understood: Bool) {
+    /// False when it couldn't be saved.
+    func mark(_ cardId: String, understood: Bool) -> Bool {
         record { try Study.mark(cardId, understood: understood, db: $0) }
     }
 
@@ -498,6 +557,9 @@ final class Library {
 
     func recordLearnAnswer(cardId: String, wasCorrect: Bool) {
         record { try Study.recordLearnAnswer(cardId: cardId, wasCorrect: wasCorrect, db: $0) }
+        // No reload mid-session, so the meters' fingerprints would stay as
+        // they were and Learn's bar wouldn't move until the round was over.
+        signatureCache = nil
     }
 
     func mastery(inDecks deckIds: [String]) -> (mastered: Int, total: Int) {
