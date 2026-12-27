@@ -61,11 +61,14 @@ public enum TextCleaning {
     }
 
     /// Windows (CRLF) and old Mac (CR) line endings become "\n". Everything
-    /// downstream splits on "\n" and trims only spaces, so a "\r" left at the
-    /// end of a line kept `PairParser` from matching a single bullet: a note
-    /// saved by Notepad imported with no cards.
+    /// downstream splits on "\n" and trims only spaces, so a leftover "\r"
+    /// hid a note's frontmatter and ended up in card text, and a file with
+    /// only CR endings imported with no cards.
+    ///
+    /// The guard looks at bytes, not Characters: Swift treats "\r\n" as one
+    /// Character, so `contains("\r")` can be false for a CRLF file.
     public static func normalizeLineEndings(_ text: String) -> String {
-        guard text.contains("\r") else { return text }
+        guard text.utf8.contains(13) else { return text }
         return text.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
     }
