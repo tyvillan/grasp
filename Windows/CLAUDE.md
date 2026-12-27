@@ -533,14 +533,14 @@ From Tyler's 27-shot review against the Mac references. All checked on a copy of
 
 ## Bug and speed review (Windows, 2026-12-27, branch `fixes-and-speed`)
 
-Found by reading the app against the Mac's code. Builds and the core tests pass. **Not yet checked on screen or timed, and not merged:** Tyler's GRASP was open, and a guarded test launch would have been handed to that window.
+Found by reading the app against the Mac's code, then checked on a copy of the library without the sign-in file, old build against new, counting rows in the copy's database. **Not tested live: the sync change** (it needs a signed-in library).
 - **Flashcards:** going back and answering a card again graded it twice. The first answer now counts (`marked`, the Mac's `markedIds`). Suspending the last card stops the focus timer.
 - **Sync:** `noteLocalChange` cancelled `pendingSync`, which was also the task running the sync, so an answer could cancel a sync halfway. The wait and the sync are separate tasks now; a change made during a sync waits again instead of being left for the two-minute one.
 - **Keys:** with Ctrl, Alt or Windows held the screen's keys do nothing (Ctrl+S suspended a flashcard). A held key acts once, arrows excepted (Return submitted and then skipped the verdict; S suspended card after card). A fresh press clears a stale "taken" mark left when the key-up went to another window.
 - **Test:** leaving setup while AI questions are written starts no test (it saved an attempt nobody took).
 - **Open window:** `Library.startClock` looks once a minute and reloads when the day or the number of due cards moved, never during Study, Learn or Test.
 - **Learn's bar:** `recordLearnAnswer` clears `signatureCache`, so the stacked bar moves during a round.
-- **Failed saves** through `change` / `record` show in the sidebar and the log instead of being dropped by `try?`.
-- **Crash log:** the last launch's log is kept as `GRASPWindows.previous.log`; a new launch used to empty it.
-- **Search:** the box keeps its own text and searches 0.2 s after typing pauses; 12 cards and 12 notes show first, then "Show all N".
+- **Failed saves** through `change` / `record` show in the sidebar ("Your last change couldn't be saved. Try it again.", gone after the next good save) and the log instead of being dropped by `try?`. A flashcard whose mark failed stays up to be answered again. The database waits 5 s for a lock first, with the window frozen meanwhile.
+- **Crash log:** errors never reached `GRASPWindows.log` on a shortcut start: `freopen_s` opens a file unshared, so opening it again for stderr failed with error 13. Both streams now share one open file (`_dup2`). The last launch's log is kept as `GRASPWindows.previous.log`. A launch from a script leaves the log empty on purpose: SwiftCrossUI's Console.swift points the output at the script's console. The shortcut order of calls was checked in a small separate program, not in the app.
+- **Search:** the box keeps its own text and searches 0.2 s after typing pauses; 12 cards and 12 notes show first, then "Show all N". Last letter to settled results (debug, copy of the library): 1715 to 1953 ms before, 411 to 478 ms after. A settle timer needs a quiet time longer than the longest freeze: with 500 ms the old build read 0.
 - **Still open:** leaving a Test part way keeps no way back to it (the Mac offers Save and exit / Discard, core `Study.unfinishedTest`, `resumeTest`, `discardTest`).

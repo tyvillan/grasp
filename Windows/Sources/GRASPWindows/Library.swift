@@ -271,14 +271,22 @@ final class Library {
 
     /// A write that fails says so in the sidebar and the log. It used to be
     /// dropped without a word, so a lost answer looked like a saved one.
-    private func write(_ body: (Database) throws -> Void) {
+    /// The next save that works takes the message away.
+    @discardableResult
+    private func write(_ body: (Database) throws -> Void) -> Bool {
         do {
             try database.queue.write { try body($0) }
+            if status == Self.saveProblem { status = nil }
+            return true
         } catch {
-            status = "That change couldn't be saved: \(error.localizedDescription)"
-            FileHandle.standardError.write(Data("save failed: \(error)\n".utf8))
+            status = Self.saveProblem
+            // The C stream, which `ConsoleOutput` points at the log file.
+            fputs("save failed: \(error)\n", stderr)
+            return false
         }
     }
+
+    private static let saveProblem = "Your last change couldn't be saved. Try it again."
 
     /// A course's name, archived ones included (an exam keeps its label).
     func courseName(_ courseId: String) -> String? {
@@ -408,9 +416,11 @@ final class Library {
     // deck page behind the session, which made every answer lag.
 
     /// Saves one answer and schedules a sync, without a reload.
-    private func record(_ body: (Database) throws -> Void) {
-        write(body)
+    @discardableResult
+    private func record(_ body: (Database) throws -> Void) -> Bool {
+        let saved = write(body)
         account.noteLocalChange()
+        return saved
     }
 
     /// Home's per-deck figures, with when each was last studied.
@@ -447,7 +457,8 @@ final class Library {
     }
 
     /// "I Know This" / "Needs Review".
-    func mark(_ cardId: String, understood: Bool) {
+    /// False when it couldn't be saved.
+    func mark(_ cardId: String, understood: Bool) -> Bool {
         record { try Study.mark(cardId, understood: understood, db: $0) }
     }
 

@@ -242,8 +242,10 @@ struct FlashcardSession: View {
         let cardId = queue[index].id
         // The Mac's rule (`FlashcardStudyView.submitMastery`): the first
         // answer counts, for the schedule, the tallies and the timer.
-        if marked.insert(cardId).inserted {
-            library.mark(cardId, understood: knewIt)
+        if !marked.contains(cardId) {
+            // Not saved: stay on the card, so the answer can be given again.
+            guard library.mark(cardId, understood: knewIt) else { return }
+            marked.insert(cardId)
             if knewIt { understood += 1 } else { toReview += 1; missed.insert(cardId) }
             timer.countCard()
         }
