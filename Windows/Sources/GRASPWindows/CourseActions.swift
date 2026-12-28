@@ -415,13 +415,15 @@ private struct DeckDeleteConfirmation: View {
 
 extension Library {
     /// Adds chosen files or folders straight into a course, as the Mac's
-    /// "Add Files" does, and says what happened in the sidebar.
-    func importFiles(_ urls: [URL], intoCourse courseId: String) async {
+    /// "Add Files" does, and says what happened in the sidebar. With a deck,
+    /// the files' cards go into that deck.
+    func importFiles(_ urls: [URL], intoCourse courseId: String, intoDeck deckId: String? = nil) async {
         guard !isImporting else { return }
         isImporting = true
         defer { isImporting = false }
         do {
-            let summary = try await VaultScanner(database: database, paths: vaultPaths()).importPaths(urls, intoCourse: courseId)
+            let summary = try await VaultScanner(database: database, paths: vaultPaths())
+                .importPaths(urls, intoCourse: courseId, intoDeck: deckId)
             status = Self.describe(summary)
         } catch {
             status = "Import failed: \(error.localizedDescription)"

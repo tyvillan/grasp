@@ -830,6 +830,14 @@ struct DeckView: View {
                                      merge: { library.mergeDuplicates($0) }, close: { tool = nil })
             case .files:
                 DeckFilesSheet(library: library, scope: scope) { tool = nil }
+            case .chooseSources:
+                ChooseSourceFilesSheet(deckName: scope.title, materials: courseId.map(library.courseMaterials) ?? [],
+                                       start: { generate(only: $0) }, close: { tool = nil })
+            case .newCard:
+                CardEditor(library: library, target: CardEditorTarget(card: nil, deckId: scope.deckIds.first),
+                           deckChoices: library.decks.filter { $0.courseId == courseId }
+                               .map { Choice(id: $0.id, description: $0.name) },
+                           moveTargets: []) { tool = nil }
             case nil:
                 EmptyView()
             }
@@ -841,7 +849,31 @@ struct DeckView: View {
     @State var hasModel = (Library.lastLocalModel ?? nil) != nil
     @State var tool: DeckTool?
 
-    enum DeckTool { case fillGaps, duplicates, files }
+    @Environment(\.chooseFile) var chooseFile
+
+    enum DeckTool { case fillGaps, duplicates, files, chooseSources, newCard }
+
+    private var courseId: String? { library.courseId(of: scope) }
+
+    /// Writes cards from the course's notes into this deck, or into the
+    /// course's first deck from All Cards.
+    private func generate(only materialIds: Set<String>? = nil) {
+        guard let courseId, let deckId = scope.deckIds.first else { return }
+        library.generateCardsWithAI(fromCourse: courseId, intoDeck: deckId, only: materialIds)
+    }
+
+    /// Adds a file or folder; its cards go into this deck.
+    private func addFiles() {
+        guard let courseId else { return }
+        let deckId = deck?.id
+        Task {
+            guard let url = await chooseFile(
+                title: "Choose a file or folder to add to \(scope.title)", defaultButtonLabel: "Add",
+                allowSelectingFiles: true, allowSelectingDirectories: true
+            ) else { return }
+            await library.importFiles([url], intoCourse: courseId, intoDeck: deckId)
+        }
+    }
 
     @ViewBuilder
     private func session(_ mode: StudyMode) -> some View {
@@ -975,7 +1007,9 @@ struct DeckView: View {
                     }
                 }
                 Button("Fill gaps with AI…") { tool = .fillGaps }
+                Button("Generate cards from chosen files…") { tool = .chooseSources }
             }
+            Button(deck == nil ? "Add files…" : "Add files to this deck…") { addFiles() }
             Button("Review duplicates…") { tool = .duplicates }
             Button("Files in this deck…") { tool = .files }
             if let deck {
@@ -989,12 +1023,23 @@ struct DeckView: View {
         .fixedSize()
     }
 
+    @ViewBuilder
     private var cardsPage: some View {
-        ScrollView {
-            CardList(library: library, scope: scope, focus: $focusCards,
-                     onPractice: { mode = .practice(Set($0)) })
-                .padding(.horizontal, 28)
-                .padding(.vertical, 20)
+        // `scope.total` leaves suspended cards out, so ask the list itself.
+        if scope.total == 0, library.cards(inDecks: scope.deckIds).isEmpty {
+            let running = library.cardJob(forCourse: courseId).map { !$0.isFinished } ?? false
+            EmptyDeckPane(library: library, isAllCards: deck == nil,
+                          hasFiles: courseId.map { library.materialCount(inCourse: $0) > 0 } ?? false,
+                          hasModel: hasModel, isWriting: running,
+                          generate: { generate() }, chooseFiles: { tool = .chooseSources },
+                          addFiles: addFiles, newCard: { tool = .newCard })
+        } else {
+            ScrollView {
+                CardList(library: library, scope: scope, focus: $focusCards,
+                         onPractice: { mode = .practice(Set($0)) })
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 20)
+            }
         }
     }
 }
