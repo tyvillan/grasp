@@ -75,11 +75,35 @@ extension Library {
     /// "Fill Gaps with AI": new drafts for what the cards miss.
     func fillGapsWithAI(inDecks deckIds: [String], courseId: String?, perNote: Int, topic: String?) {
         startCardJob("Reading your notes for missing concepts…", courseId: courseId) { generator, database in
-            let added = await CardAI.generateAdditionalCards(inDecks: deckIds, maxPerNote: perNote, topic: topic,
-                                                             using: generator, database: database)
-            return added == 0
-                ? "No gaps found. The notes' concepts are already covered by cards."
-                : "Added \(added) new card\(added == 1 ? "" : "s"), marked AI and waiting in Pending for your review."
+            let outcome = await CardAI.generateAdditionalCardsOutcome(
+                inDecks: deckIds, maxPerNote: perNote, topic: topic, using: generator, database: database)
+            return Self.fillGapsMessage(for: outcome, stopped: Task.isCancelled)
+        }
+    }
+
+    /// What a "Fill gaps" run did. Only a run that looked and found nothing
+    /// says "No gaps found"; anything that went wrong says so. A stopped run
+    /// didn't finish looking (the job puts "Stopped." in front).
+    nonisolated static func fillGapsMessage(for outcome: CardAI.AdditionalCardsOutcome, stopped: Bool) -> String {
+        func cards(_ count: Int) -> String { "\(count) new card\(count == 1 ? "" : "s")" }
+        switch outcome {
+        case .added(let count):
+            return "Added \(cards(count)), marked AI and waiting in Pending for your review."
+        case .nothingToAdd where stopped, .failed(.generatorUnavailable) where stopped:
+            return "No new cards were added."
+        case .nothingToAdd:
+            return "No gaps found. The notes' concepts are already covered by cards."
+        case .failed(.generatorUnavailable):
+            return "Couldn't look for gaps, because Ollama stopped answering. Settings shows its status."
+        case .failed(.readFailed):
+            return "Couldn't look for gaps, because GRASP couldn't read this deck's cards. Try again."
+        case .failed(.noSourceNotes):
+            return "None of these cards came from a note, so there is nothing to write new cards from."
+        case .failed(.modelGaveNoAnswer(let reason)):
+            return "Couldn't look for gaps, because the AI model didn't give a usable answer. \(reason) Try again."
+        case .failed(.writeFailed(let created, _)):
+            return (created > 0 ? "Added \(cards(created)), then stopped. " : "")
+                + "Couldn't save the cards. Try again, and restart GRASP if it keeps happening."
         }
     }
 
