@@ -162,3 +162,68 @@ struct DeckMaterialStatusTests {
         #expect(status[deckId]?.overviewCount == 0)
     }
 }
+
+@Suite("Line endings on import")
+struct LineEndingImportTests {
+    private struct Imported: Equatable {
+        var cards: [String]
+        var texts: [String]
+    }
+
+    private let note = """
+    ---
+    type: lecture
+    course: ECO 2023 / Microeconomics
+    ---
+    ## Key Terms
+
+    - **Sunk cost** - a cost that has already been paid and cannot be recovered by any later decision.
+    - **Marginal cost** - the added cost of producing one more unit of a good, given what is already made.
+
+    Opportunity cost
+    The value of the next best alternative that is given up when a
+    person or a firm chooses one option over all of the others.
+
+    """
+
+    /// Writes the exact bytes to a file and imports it through the scanner.
+    private func importFile(_ data: Data, named name: String) async throws -> Imported {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("grasp-line-endings-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent(name)
+        try data.write(to: url)
+
+        let db = try GRASPDatabase.inMemory()
+        let courseId = try await db.queue.write { conn -> String in
+            let course = Course(semesterId: nil, name: "Microeconomics")
+            try course.insert(conn)
+            return course.id
+        }
+        let summary = try await VaultScanner(database: db).importPaths([url], intoCourse: courseId)
+        #expect(summary.errors.isEmpty)
+        return try await db.queue.read { conn in
+            Imported(
+                cards: try Card.fetchAll(conn).map { "\($0.front) | \($0.back)" }.sorted(),
+                texts: try NoteText.fetchAll(conn).flatMap { [$0.raw, $0.reflowed] })
+        }
+    }
+
+    @Test("a whole file imports the same with Windows, old Mac or BOM line endings",
+          arguments: ["note.md", "note.txt"])
+    func sameResultForEveryLineEnding(name: String) async throws {
+        let crlf = note.replacingOccurrences(of: "\n", with: "\r\n")
+        let cr = note.replacingOccurrences(of: "\n", with: "\r")
+        let bom = Data([0xEF, 0xBB, 0xBF])
+
+        let expected = try await importFile(Data(note.utf8), named: name)
+        #expect(expected.cards.count == 3)
+        #expect(!expected.texts.isEmpty)
+        #expect(!expected.texts.contains { $0.contains("type: lecture") })
+
+        #expect(try await importFile(Data(crlf.utf8), named: name) == expected)
+        #expect(try await importFile(Data(cr.utf8), named: name) == expected)
+        #expect(try await importFile(bom + Data(crlf.utf8), named: name) == expected)
+    }
+}

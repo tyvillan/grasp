@@ -60,9 +60,22 @@ public enum TextCleaning {
         return (date, cleaned)
     }
 
+    /// Windows (CRLF) and old Mac (CR) line endings become "\n". Everything
+    /// downstream splits on "\n" and trims only spaces, so a leftover "\r"
+    /// hid a note's frontmatter and ended up in card text, and a file with
+    /// only CR endings imported with no cards.
+    ///
+    /// The guard looks at bytes, not Characters: Swift treats "\r\n" as one
+    /// Character, so `contains("\r")` can be false for a CRLF file.
+    public static func normalizeLineEndings(_ text: String) -> String {
+        guard text.utf8.contains(13) else { return text }
+        return text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+    }
+
     /// Full cleanup pipeline in the required order.
     public static func clean(_ raw: String) -> String {
-        var t = stripBase64Images(raw)
+        var t = stripBase64Images(normalizeLineEndings(raw))
         t = stripUndefinedArtifacts(t)
         t = t.replacingOccurrences(of: "\u{2013}", with: "-")  // en dash
              .replacingOccurrences(of: "\u{2014}", with: "-")  // em dash
