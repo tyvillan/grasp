@@ -139,77 +139,80 @@ private struct TestSetup: View {
     var body: some View {
         VStack(spacing: 0) {
             StudyHeader(deckName: deckName, mode: "Test", counter: nil, fraction: 0, close: cancel)
-            VStack(alignment: .leading, spacing: 18) {
-                Text("New test").font(Font.system(size: 22, weight: .semibold)).foregroundColor(GRASPColor.textPrimary)
-                if writing == nil, let unfinished = library.unfinishedTest(inDecks: deckIds) {
-                    unfinishedBanner(unfinished)
-                }
-                row("Questions") {
-                    HStack(spacing: 10) {
-                        GRASPButton("\u{2212}") { questionCount = max(5, questionCount - 5) }
-                        Text("\(questionCount)").font(GRASPFont.title).foregroundColor(GRASPColor.textPrimary)
-                            .frame(width: 40.0)
-                        GRASPButton("+") { questionCount = min(100, questionCount + 5) }
+            // Scrolls under the header: with an unfinished test's card on it,
+            // this is taller than the smallest window.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("New test").font(Font.system(size: 22, weight: .semibold)).foregroundColor(GRASPColor.textPrimary)
+                    if writing == nil, let unfinished = library.unfinishedTest(inDecks: deckIds) {
+                        unfinishedBanner(unfinished)
                     }
-                }
-                row("Question types") {
-                    HStack(spacing: 6) {
-                        Pill(title: "Multiple choice", isOn: multipleChoice) { multipleChoice.toggle() }
-                        Pill(title: "Written", isOn: written) { written.toggle() }
-                        Pill(title: "True / False", isOn: trueFalse) { trueFalse.toggle() }
-                    }
-                }
-                row("Sources") { sources }
-                row("Options") {
-                    HStack(spacing: 6) {
-                        Pill(title: "Shuffle order", isOn: shuffle) { shuffle.toggle() }
-                        Pill(title: "Only cards I haven't marked as known", isOn: excludeKnown) { excludeKnown.toggle() }
-                    }
-                }
-                if usesAI {
-                    Text("AI test questions are on (Settings): about \(Study.aiQuestionBudget(for: questionCount)) of these will be written questions the local model writes from your notes.")
-                        .font(GRASPFont.meta)
-                        .foregroundColor(GRASPColor.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let sourcesProblem {
-                    Text(sourcesProblem).font(GRASPFont.meta).foregroundColor(GRASPColor.rejected)
-                } else if !anyType {
-                    Text("Pick at least one question type.").font(GRASPFont.meta).foregroundColor(GRASPColor.rejected)
-                } else if noQuestions {
-                    Text(useFlashcards && excludeKnown
-                         ? "No cards match. Every card here is marked as known. Turn off \"Only cards I haven't marked as known\" to test on them anyway."
-                         : useFlashcards ? "No cards or saved questions match these settings, so there's nothing to test."
-                         : "No saved questions match these settings, so there's nothing to test.")
-                        .font(GRASPFont.meta)
-                        .foregroundColor(GRASPColor.rejected)
-                } else {
-                    matchingLine
-                }
-                if let writing {
-                    VStack(alignment: .leading, spacing: 6) {
+                    row("Questions") {
                         HStack(spacing: 10) {
-                            Text(writing).font(GRASPFont.body).foregroundColor(GRASPColor.textSecondary)
-                            Spacer()
-                            GRASPButton("Skip") { skip.flag.set() }
+                            GRASPButton("\u{2212}") { questionCount = max(5, questionCount - 5) }
+                            Text("\(questionCount)").font(GRASPFont.title).foregroundColor(GRASPColor.textPrimary)
+                                .frame(width: 40.0)
+                            GRASPButton("+") { questionCount = min(100, questionCount + 5) }
                         }
-                        ProgressBar(fraction: writingFraction)
                     }
-                    .padding(12)
-                    .background(GRASPColor.accentSoft)
-                    .cornerRadius(8)
+                    row("Question types") {
+                        HStack(spacing: 6) {
+                            Pill(title: "Multiple choice", isOn: multipleChoice) { multipleChoice.toggle() }
+                            Pill(title: "Written", isOn: written) { written.toggle() }
+                            Pill(title: "True / False", isOn: trueFalse) { trueFalse.toggle() }
+                        }
+                    }
+                    row("Sources") { sources }
+                    row("Options") {
+                        HStack(spacing: 6) {
+                            Pill(title: "Shuffle order", isOn: shuffle) { shuffle.toggle() }
+                            Pill(title: "Only cards I haven't marked as known", isOn: excludeKnown) { excludeKnown.toggle() }
+                        }
+                    }
+                    if usesAI {
+                        Text("AI test questions are on (Settings): about \(Study.aiQuestionBudget(for: questionCount)) of these will be written questions the local model writes from your notes.")
+                            .font(GRASPFont.meta)
+                            .foregroundColor(GRASPColor.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let sourcesProblem {
+                        Text(sourcesProblem).font(GRASPFont.meta).foregroundColor(GRASPColor.rejected)
+                    } else if !anyType {
+                        Text("Pick at least one question type.").font(GRASPFont.meta).foregroundColor(GRASPColor.rejected)
+                    } else if noQuestions {
+                        Text(useFlashcards && excludeKnown
+                             ? "No cards match. Every card here is marked as known. Turn off \"Only cards I haven't marked as known\" to test on them anyway."
+                             : useFlashcards ? "No cards or saved questions match these settings, so there's nothing to test."
+                             : "No saved questions match these settings, so there's nothing to test.")
+                            .font(GRASPFont.meta)
+                            .foregroundColor(GRASPColor.rejected)
+                    } else {
+                        matchingLine
+                    }
+                    if let writing {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 10) {
+                                Text(writing).font(GRASPFont.body).foregroundColor(GRASPColor.textSecondary)
+                                Spacer()
+                                GRASPButton("Skip") { skip.flag.set() }
+                            }
+                            ProgressBar(fraction: writingFraction)
+                        }
+                        .padding(12)
+                        .background(GRASPColor.accentSoft)
+                        .cornerRadius(8)
+                    }
+                    HStack(spacing: 8) {
+                        Spacer()
+                        GRASPButton("Cancel") { cancel() }.disabled(writing != nil)
+                        // The screen's one yellow button, as on the Mac.
+                        GRASPButton("Start test", kind: .primary) { begin() }
+                            .disabled(!anyType || writing != nil || sourcesProblem != nil)
+                    }
                 }
-                HStack(spacing: 8) {
-                    Spacer()
-                    GRASPButton("Cancel") { cancel() }.disabled(writing != nil)
-                    // The screen's one yellow button, as on the Mac.
-                    GRASPButton("Start test", kind: .primary) { begin() }
-                        .disabled(!anyType || writing != nil || sourcesProblem != nil)
-                }
+                .frame(maxWidth: 560.0)
+                .padding(32)
             }
-            .frame(maxWidth: 560.0)
-            .padding(32)
-            Spacer()
         }
         // The X, another deck or another page, while questions are being
         // written: the test would otherwise be saved with nobody taking it.
