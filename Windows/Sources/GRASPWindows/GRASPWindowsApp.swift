@@ -895,6 +895,9 @@ struct DeckView: View {
             LearnSession(library: library, deckName: scope.title, deckIds: scope.deckIds, focus: cards, finish: end)
         case .test:
             TestSession(library: library, deckName: scope.title, deckIds: scope.deckIds, finish: end)
+        case .resumeTest(let attemptId):
+            TestSession(library: library, deckName: scope.title, deckIds: scope.deckIds,
+                        phase: .resuming(attemptId, library: library) ?? .setup, finish: end)
         }
     }
 
@@ -914,7 +917,7 @@ struct DeckView: View {
         switch mode {
         case .flashcards: return .study
         case .learn, .practice: return .learn
-        case .test: return .test
+        case .test, .resumeTest: return .test
         case nil:
             switch tab {
             case .overview: return .deckOverview
@@ -971,6 +974,12 @@ struct DeckView: View {
                 }
                 .disabled(scope.due == 0)
                 GRASPButton("Learn") { mode = .learn }.disabled(scope.total == scope.drafts)
+                // The Mac's way back into a test that was left partway.
+                if let unfinished = library.unfinishedTest(inDecks: scope.deckIds) {
+                    GRASPButton("Continue test (\(unfinished.answered)/\(unfinished.total))") {
+                        mode = .resumeTest(unfinished.attemptId)
+                    }
+                }
                 GRASPButton("Test") { mode = .test }.disabled(!canTest)
                 Spacer()
                 deckMenu

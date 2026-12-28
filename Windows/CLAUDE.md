@@ -153,7 +153,7 @@ scripts\windows\grasp.cmd uia-probe   # diagnostic: which controls crash UI Auto
 | `Library.swift` | `@Observable` model: opens the profile's DB, semesters/courses/decks with the Mac's ordering, import (folder / sample), study actions via `Study`, row-reduction lookup. Counterpart of the Mac's `AppStore` |
 | `ConsoleOutput.swift`, `WindowIcon.swift` | Windows plumbing: log file and CRT handler for GUI launches; puts the embedded icon on the window |
 | `Resources/GRASP.ico`, `GRASP.rc` | The app icon (from the iPhone AppIcon, via `scripts\windows\make-icon.ps1`), embedded by `grasp.ps1` |
-| `StudySessionView.swift`, `TestSession.swift` | Study modes: flashcards, Learn rounds, tests (setup, run, results), and the shared question view |
+| `StudySessionView.swift`, `TestSession.swift` | Study modes: flashcards, Learn rounds, tests (setup, run, leave and continue later, results, retry missed), and the shared question view |
 | `RowReductionView.swift` | Steps through a row reduction from the notes: `MatrixGrid`, `Bracket` shape |
 | `Account.swift` | Sign-in/sign-up (Google via the browser, or email + password), linking the profile, sync every 120 s and 8 s after a change, reloading on pulled changes |
 | `AccountViews.swift` | Sidebar account panel and the sign-in sheet |

@@ -559,6 +559,37 @@ final class Library {
         record { _ = try Study.finishTest(attemptId: attemptId, db: $0) }
     }
 
+    /// The latest test over exactly these decks that was left before its
+    /// end, here or on another device. Read once per library revision: the
+    /// deck page asks on every redraw.
+    func unfinishedTest(inDecks deckIds: [String]) -> Study.UnfinishedTest? {
+        unfinishedCache.value(revision: revision, key: deckIds.joined(separator: ",")) {
+            (try? database.queue.read { try Study.unfinishedTest(forDecks: deckIds, db: $0) }) ?? nil
+        }
+    }
+
+    @ObservationIgnored private let unfinishedCache = RevisionCache<Study.UnfinishedTest?>()
+
+    /// Its questions and the answers already given; nil when it's gone.
+    func resumeTest(attemptId: String)
+        -> (questions: [LearnEngine.RoundQuestion], answers: [(given: String, isCorrect: Bool)])? {
+        guard let saved = try? database.queue.read({ try Study.resumeTest(attemptId: attemptId, db: $0) }),
+              !saved.questions.isEmpty else { return nil }
+        return saved
+    }
+
+    func discardTest(attemptId: String) {
+        change { try Study.discardTest(attemptId: attemptId, db: $0) }
+    }
+
+    /// A new test over just these questions, the ones missed last time.
+    /// Nil when it couldn't be saved.
+    func startRetryTest(questions: [LearnEngine.RoundQuestion], deckIds: [String]) -> String? {
+        var attemptId = ""
+        record { attemptId = try Study.startRetry(questions: questions, deckIds: deckIds, db: $0) }
+        return attemptId.isEmpty ? nil : attemptId
+    }
+
     func overrideTestAnswer(attemptId: String, ordinal: Int, cardId: String?) {
         record { try Study.overrideTestItemCorrect(attemptId: attemptId, ordinal: ordinal, cardId: cardId, db: $0) }
     }

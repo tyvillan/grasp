@@ -11,6 +11,8 @@ enum StudyMode {
     /// A Learn round on just these cards ("Practice weakest").
     case practice(Set<String>)
     case test
+    /// A test that was left partway, by its attempt id ("Continue test").
+    case resumeTest(String)
 }
 
 /// The frame every study mode shares, like the Mac's session windows: a
