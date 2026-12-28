@@ -4,38 +4,65 @@ import SwiftCrossUI
 
 /// A test, after the Mac's `TestFlowView`: choose how many questions and
 /// which kinds, answer them one by one, then see the score and every
-/// question with its answer. Missed questions from cards go back into the
-/// flashcard queue when the test is finished. With "AI test questions" on
+/// question with its answer. Cards answered right move further out in the
+/// flashcard schedule; a missed card keeps its own. With "AI test questions" on
 /// in Settings, the local model adds written questions from the notes.
+/// Every answer is saved as it's given, so a test can be left and picked up
+/// at the next question, and the missed ones can be asked again.
 struct TestSession: View {
     let library: Library
     let deckName: String
     let deckIds: [String]
     let finish: () -> Void
 
-    @State var phase: Phase = .setup
+    @State var phase: Phase
+
+    init(library: Library, deckName: String, deckIds: [String], phase: Phase = .setup, finish: @escaping () -> Void) {
+        self.library = library
+        self.deckName = deckName
+        self.deckIds = deckIds
+        self.finish = finish
+        _phase = State(wrappedValue: phase)
+    }
 
     enum Phase {
         case setup
-        case running(attemptId: String, questions: [LearnEngine.RoundQuestion], warning: String?)
+        case running(attemptId: String, questions: [LearnEngine.RoundQuestion], warning: String?,
+                     answered: [GradedQuestion] = [])
         case results(attemptId: String, graded: [GradedQuestion])
+
+        /// An unfinished test, ready to run from its next unanswered question.
+        @MainActor
+        static func resuming(_ attemptId: String, library: Library) -> Phase? {
+            guard let saved = library.resumeTest(attemptId: attemptId) else { return nil }
+            let answered = saved.answers.enumerated().map { index, answer in
+                GradedQuestion(question: saved.questions[index], ordinal: index,
+                               givenAnswer: answer.given, isCorrect: answer.isCorrect)
+            }
+            return .running(attemptId: attemptId, questions: saved.questions, warning: nil, answered: answered)
+        }
     }
 
     var body: some View {
         switch phase {
         case .setup:
-            TestSetup(library: library, deckName: deckName, deckIds: deckIds, cancel: finish) { attemptId, questions, warning in
+            TestSetup(library: library, deckName: deckName, deckIds: deckIds, cancel: finish, resume: { attemptId in
+                if let resumed = Phase.resuming(attemptId, library: library) { phase = resumed }
+            }) { attemptId, questions, warning in
                 phase = .running(attemptId: attemptId, questions: questions, warning: warning)
             }
-        case .running(let attemptId, let questions, let warning):
+        case .running(let attemptId, let questions, let warning, let answered):
             TestRun(library: library, deckName: deckName, attemptId: attemptId, questions: questions,
-                    warning: warning, close: finish) { graded in
+                    warning: warning, answered: answered, close: finish) { graded in
                 library.finishTest(attemptId: attemptId)
                 FeedbackService.shared.noteTestFinished()
                 phase = .results(attemptId: attemptId, graded: graded)
             }
         case .results(let attemptId, let graded):
-            TestResults(library: library, deckName: deckName, attemptId: attemptId, graded: graded, close: finish)
+            TestResults(library: library, deckName: deckName, attemptId: attemptId, graded: graded, close: finish) { missed in
+                guard let retryId = library.startRetryTest(questions: missed, deckIds: deckIds) else { return }
+                phase = .running(attemptId: retryId, questions: missed, warning: nil)
+            }
         }
     }
 }
@@ -70,6 +97,7 @@ private struct TestSetup: View {
     let deckName: String
     let deckIds: [String]
     let cancel: () -> Void
+    let resume: (String) -> Void
     let start: (String, [LearnEngine.RoundQuestion], String?) -> Void
 
     @State var questionCount = 20
@@ -113,6 +141,9 @@ private struct TestSetup: View {
             StudyHeader(deckName: deckName, mode: "Test", counter: nil, fraction: 0, close: cancel)
             VStack(alignment: .leading, spacing: 18) {
                 Text("New test").font(Font.system(size: 22, weight: .semibold)).foregroundColor(GRASPColor.textPrimary)
+                if writing == nil, let unfinished = library.unfinishedTest(inDecks: deckIds) {
+                    unfinishedBanner(unfinished)
+                }
                 row("Questions") {
                     HStack(spacing: 10) {
                         GRASPButton("\u{2212}") { questionCount = max(5, questionCount - 5) }
@@ -194,6 +225,32 @@ private struct TestSetup: View {
         }
         .onDisappear { KeyCommands.clear(owner: "testSetup") }
         #endif
+    }
+
+    /// The Mac's card for a test that was left partway. Its buttons are quiet
+    /// ones: Start test keeps the screen's one yellow button.
+    private func unfinishedBanner(_ unfinished: Study.UnfinishedTest) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("Unfinished test")
+            HStack(spacing: 8) {
+                Text("\(unfinished.answered) of \(unfinished.total) answered, started \(started(unfinished.startedAt))")
+                    .font(GRASPFont.body)
+                    .foregroundColor(GRASPColor.textPrimary)
+                Spacer()
+                GRASPButton("Discard", kind: .destructive) { library.discardTest(attemptId: unfinished.attemptId) }
+                GRASPButton("Continue test") { resume(unfinished.attemptId) }
+            }
+        }
+        .padding(12)
+        .background(GRASPColor.accentSoft)
+        .cornerRadius(8)
+    }
+
+    private func started(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
+                                           to: calendar.startOfDay(for: Date())).day ?? 0
+        return days <= 0 ? "today" : days == 1 ? "yesterday" : "\(days) days ago"
     }
 
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
@@ -331,10 +388,27 @@ private struct TestRun: View {
     let close: () -> Void
     let done: ([GradedQuestion]) -> Void
 
-    @State var index = 0
+    @State var index: Int
     @State var answer = AnswerState()
-    @State var graded: [GradedQuestion] = []
+    @State var graded: [GradedQuestion]
     @State var warningDismissed = false
+    @State var leaving = false
+
+    /// `answered` holds the answers already given, when this is an
+    /// unfinished test picked up again.
+    init(library: Library, deckName: String, attemptId: String, questions: [LearnEngine.RoundQuestion],
+         warning: String?, answered: [GradedQuestion], close: @escaping () -> Void,
+         done: @escaping ([GradedQuestion]) -> Void) {
+        self.library = library
+        self.deckName = deckName
+        self.attemptId = attemptId
+        self.questions = questions
+        self.warning = warning
+        self.close = close
+        self.done = done
+        _index = State(wrappedValue: answered.count)
+        _graded = State(wrappedValue: answered)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -342,7 +416,7 @@ private struct TestRun: View {
                         counter: (graded.isEmpty ? "" : "\(graded.filter(\.isCorrect).count) correct · ")
                             + "\(min(index + 1, questions.count)) / \(questions.count)",
                         fraction: Double(index) / Double(max(1, questions.count)),
-                        close: close)
+                        close: askToLeave)
             if let warning, !warningDismissed {
                 HStack(spacing: 10) {
                     Text(warning)
@@ -365,6 +439,34 @@ private struct TestRun: View {
                     next: advance
                 )
             }
+        }
+        .sheet(isPresented: $leaving) {
+            GRASPSheet(eyebrow: "Test", title: "Leave this test?",
+                       message: "Saved tests can be continued from the deck, on this device or another.",
+                       width: 460, confirm: { leave(discarding: false) }) {
+                EmptyView()
+            } footer: {
+                GRASPButton("Discard test", kind: .destructive) { leave(discarding: true) }
+                Spacer()
+                GRASPButton("Keep going") { leaving = false }
+                GRASPButton("Save and exit", kind: .primary) { leave(discarding: false) }
+            }
+        }
+    }
+
+    /// The X. With the last question answered there is nothing to come back
+    /// to, so the test is scored instead of being left without a result.
+    private func askToLeave() {
+        if graded.count >= questions.count { done(graded) } else { leaving = true }
+    }
+
+    /// The sheet closes first, then the screen under it.
+    private func leave(discarding: Bool) {
+        leaving = false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            if discarding { library.discardTest(attemptId: attemptId) }
+            close()
         }
     }
 
@@ -394,17 +496,22 @@ private struct TestResults: View {
     let attemptId: String
     @State var graded: [GradedQuestion]
     let close: () -> Void
+    /// Starts a new test over the misses.
+    let retry: ([LearnEngine.RoundQuestion]) -> Void
 
-    init(library: Library, deckName: String, attemptId: String, graded: [GradedQuestion], close: @escaping () -> Void) {
+    init(library: Library, deckName: String, attemptId: String, graded: [GradedQuestion], close: @escaping () -> Void,
+         retry: @escaping ([LearnEngine.RoundQuestion]) -> Void) {
         self.library = library
         self.deckName = deckName
         self.attemptId = attemptId
         self.close = close
+        self.retry = retry
         _graded = State(wrappedValue: graded)
     }
 
     var body: some View {
         let correct = graded.filter(\.isCorrect).count
+        let missed = graded.filter { !$0.isCorrect }.map(\.question)
         VStack(spacing: 0) {
             StudyHeader(deckName: deckName, mode: "Test results", counter: nil, fraction: 1, close: close)
             ScrollView {
@@ -419,9 +526,10 @@ private struct TestResults: View {
                     ProgressBar(fraction: graded.isEmpty ? 0 : Double(correct) / Double(graded.count),
                                 tint: correct == graded.count ? GRASPColor.success : GRASPColor.brand)
                         .frame(width: 260.0)
-                    Text(graded.contains { $0.question.cardId != nil }
-                         ? "Missed questions from your cards were added back to your flashcard queue."
-                         : "These were saved questions, so your flashcards are unchanged.")
+                    // The Mac's words. A miss never touches a card's schedule.
+                    Text((graded.contains { $0.question.cardId != nil }
+                          ? "Cards you got right just earned a longer flashcard interval. " : "")
+                         + "A miss here doesn't change anything. It just tells you where to focus.")
                         .font(GRASPFont.meta)
                         .foregroundColor(GRASPColor.textTertiary)
                     VStack(alignment: .leading, spacing: 0) {
@@ -433,6 +541,9 @@ private struct TestResults: View {
                     .cornerRadius(10)
                     HStack {
                         Spacer()
+                        if !missed.isEmpty {
+                            GRASPButton("Retry \(missed.count) missed") { retry(missed) }
+                        }
                         GRASPButton("Done", kind: .primary) { close() }
                     }
                 }
