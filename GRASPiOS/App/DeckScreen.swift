@@ -22,6 +22,8 @@ struct DeckScreen: View {
     /// DEBUG screenshots only: the Add menu's items in a popover (see `DebugLaunch.showAddMenu`).
     @State private var showingAddItemsPreview = false
     @State private var cards: [Card] = []
+    /// Programs to build step by step; a deck that has any shows only those.
+    @State private var buildPrograms: [BuildProgram] = []
     @State private var dueCount = 0
     @State private var studying = false
     @State private var learning = false
@@ -144,7 +146,11 @@ struct DeckScreen: View {
                 }
                 .graspSection()
             }
-            if showsEmptyDeck {
+            if !buildPrograms.isEmpty {
+                Section { BuildProgramList(programs: buildPrograms.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }) }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            } else if showsEmptyDeck {
                 // A deck with no cards: one action and a quiet way out, no
                 // study buttons, tabs, filters or counts.
                 Section { emptyDeck }
@@ -200,7 +206,7 @@ struct DeckScreen: View {
         .tutorialTrailingBarTarget(.addMenu, width: 150)
         .navigationTitle(route.name)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: tab == .questions ? "Search questions" : "Search cards")
+        .searchable(text: $query, prompt: !buildPrograms.isEmpty ? "Search programs" : tab == .questions ? "Search questions" : "Search cards")
         .onChange(of: tab) { _, new in UserDefaults.standard.set(new.rawValue, forKey: "deckContentTab") }
         // Which screen this is, in plain words, for the feedback sheet.
         .onAppear { noteFeedbackScreen() }
@@ -369,7 +375,7 @@ struct DeckScreen: View {
             }
             .disabled(!store.isGeneratorAvailable || runningJob != nil)
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis.circle").accessibilityLabel("More")
         }
     }
 
@@ -492,7 +498,7 @@ struct DeckScreen: View {
                     Button("Retry") { addCards() }
                         .font(.graspUI(size: 13, weight: .semibold))
                         .disabled(!store.isGeneratorAvailable || runningJob != nil)
-                    Button { self.additionFailure = nil } label: { Image(systemName: "xmark") }
+                    Button { self.additionFailure = nil } label: { Image(systemName: "xmark").accessibilityLabel("Dismiss") }
                         .foregroundStyle(GRASPColor.textTertiary)
                 }
             }
@@ -640,6 +646,7 @@ struct DeckScreen: View {
 
     private func load() {
         let ids = deckIds
+        if case .deck(let id) = route.scope { buildPrograms = store.buildPrograms(inDeck: id) }
         cards = (try? store.cards(inDecks: ids)) ?? []
         reviewNotes = CardQuality.reviewNotes(for: cards)
         learnLevels = (try? store.learnLevels(forDecks: ids)) ?? [:]
@@ -722,7 +729,7 @@ struct DeckScreen: View {
     private var generatingStrip: some View {
         VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 10) {
-            Image(systemName: AIGlyph.symbol)
+            AIGlyph.image
                 .font(.graspUI(size: 13, weight: .semibold))
                 .foregroundStyle(GRASPColor.accent)
                 .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
@@ -755,7 +762,7 @@ struct DeckScreen: View {
             if hasFiles {
                 Button { generateFromCourse() } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: AIGlyph.symbol).foregroundStyle(GRASPColor.accent)
+                        AIGlyph.image.foregroundStyle(GRASPColor.accent)
                         Text("Generate cards from your notes").font(.graspUI(size: 15, weight: .semibold))
                     }
                     .padding(.horizontal, 16)
@@ -850,17 +857,17 @@ private struct StudyPill: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.graspUI(size: 12, weight: .semibold))
-                Text(title).font(.graspUI(size: 14, weight: .semibold)).lineLimit(1)
-                if let detail {
-                    Text(detail)
-                        .font(.graspUI(size: 12, weight: .semibold))
-                        .monospacedDigit()
-                        .opacity(0.75)
-                }
+            // At the capped size a long title ("Continue") plus its count can
+            // outgrow a third of the row: drop the count before cutting the title.
+            ViewThatFits(in: .horizontal) {
+                label(showsDetail: true)
+                label(showsDetail: false)
+                label(showsDetail: false, shortTitle: true)
             }
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
+            // Three pills share one row at a fixed height, so their text stops at XXXL.
             .frame(height: 40)
             .foregroundStyle(style == .primary && isEnabled ? GRASPColor.ink : GRASPColor.textPrimary)
             .background {
@@ -875,6 +882,27 @@ private struct StudyPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .graspTypeCap()
+        // Whichever form fits on screen, VoiceOver hears the whole thing.
+        .accessibilityLabel(detail.map { "\(title), \($0)" } ?? title)
+        .accessibilityShowsLargeContentViewer()
+    }
+
+    /// `shortTitle`: the first word only ("Continue" for "Continue test"),
+    /// the last resort before the title would be cut.
+    private func label(showsDetail: Bool, shortTitle: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.graspUI(size: 12, weight: .semibold))
+            Text(shortTitle ? String(title.split(separator: " ").first ?? Substring(title)) : title)
+                .font(.graspUI(size: 14, weight: .semibold)).lineLimit(1)
+            if showsDetail, let detail {
+                Text(detail)
+                    .font(.graspUI(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .opacity(0.75)
+            }
+        }
     }
 }
 
@@ -907,7 +935,7 @@ private struct CardRowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if card.origin == .aiGenerated && card.status == .draft {
-                        Image(systemName: AIGlyph.symbol)
+                        AIGlyph.image
                             .font(.graspUI(size: 11, weight: .semibold))
                             .foregroundStyle(GRASPColor.accent)
                     }

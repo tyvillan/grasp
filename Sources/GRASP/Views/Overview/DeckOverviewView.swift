@@ -22,6 +22,9 @@ struct DeckOverviewView: View {
     let onOpenCard: (String) -> Void
 
     @State private var overview: DeckOverview?
+    /// The lesson being read: the last one whose top has scrolled past the
+    /// top of the page. The contents list expands only this one.
+    @State private var currentLesson: String?
     @State private var isGeneratorAvailable = false
     /// The run in progress, owned by the store so it survives a switch to
     /// the Cards tab and back (which rebuilds this view) with its Stop
@@ -31,20 +34,25 @@ struct DeckOverviewView: View {
     private var activity: AIActivity? { store.aiJob(jobKey)?.activity }
     private var isWriting: Bool { activity != nil }
     private var courseId: String? { store.courseId(of: scope) }
-    @State private var showingConfirmation = false
-    @State private var pendingTargets: [String] = []
+    /// The "write these overviews?" sheet, and everything it shows, as one
+    /// value: a sheet opened by a flag plus separate state can come up with
+    /// the state from before the click (it once said "0 notes" over a deck
+    /// with two).
+    @State private var confirmation: OverviewRun?
+    private struct OverviewRun: Identifiable {
+        let id = UUID()
+        let materialIds: [String]
+        let mentionsMath: Bool
+        let generator: OverviewOrigin?
+        let cloudModel: String?
+        let quotaWarning: String?
+    }
     /// Set when a run ends with notes it couldn't write. Every AI action in
     /// this app fails soft by design, and a note that silently didn't
     /// appear looks exactly like one that was never attempted -- a run once
     /// skipped two lectures in the middle of a course with nothing on
     /// screen to say so.
     @State private var failure: Failure?
-    @State private var hasMathInScope = false
-    /// Which model is about to write these, so the sheet can say so. Apple's
-    /// on-device model is a real fallback, not an equal one.
-    @State private var generatorOrigin: OverviewOrigin?
-    @State private var cloudModel: String?
-    @State private var quotaWarning: String?
     /// The same guard, for the same reason, as `DeckDetailView`'s: `scope`
     /// is a `let`, so a `Task` started from the write button holds whichever
     /// deck was open when it was pressed, while this counter read back after
@@ -75,9 +83,12 @@ struct DeckOverviewView: View {
             // Staleness isn't a pinned banner any more: the card list's
             // status strip counts it, More rewrites it, and each changed
             // note's header carries an "Out of date" chip.
+            // Fills what's left under the strip, so a short empty state sits
+            // in the middle of that space, not the whole group in the middle of the pane.
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task(id: scope) {
             scopeGeneration += 1
             load()
@@ -96,18 +107,18 @@ struct DeckOverviewView: View {
             }
             if !ids.isEmpty { prepare(ids) }
         }
-        .sheet(isPresented: $showingConfirmation) {
+        .sheet(item: $confirmation) { run in
             WriteOverviewsSheet(
-                noteCount: pendingTargets.count,
-                mentionsMath: hasMathInScope,
-                generator: generatorOrigin,
-                cloudModel: cloudModel,
-                quotaWarning: quotaWarning,
+                noteCount: run.materialIds.count,
+                mentionsMath: run.mentionsMath,
+                generator: run.generator,
+                cloudModel: run.cloudModel,
+                quotaWarning: run.quotaWarning,
                 onConfirm: {
-                    showingConfirmation = false
-                    write(pendingTargets)
+                    confirmation = nil
+                    write(run.materialIds)
                 },
-                onCancel: { showingConfirmation = false }
+                onCancel: { confirmation = nil }
             )
         }
     }
@@ -118,40 +129,39 @@ struct DeckOverviewView: View {
     private var content: some View {
         if let overview, !overview.entries.isEmpty {
             GeometryReader { proxy in
-                // The contents rail only appears when there's room for it
-                // beside a full-measure column. Below that the column simply
-                // fills the pane -- a squeezed column plus a squeezed rail
-                // is worse than either on its own.
-                let unitWidth = OverviewMetrics.measure + OverviewMetrics.contentsGap
-                    + OverviewMetrics.contentsWidth
-                let showsContents = proxy.size.width >= unitWidth + 64
-                // Column and rail are centred *together*, so on a wide
-                // window the spare space splits evenly either side instead
-                // of piling up on the right the way it used to.
-                let leading = showsContents
-                    ? max(32, (proxy.size.width - unitWidth) / 2)
-                    : max(24, (proxy.size.width - OverviewMetrics.measure) / 2)
+                // The column and the rail grow into whatever room the pane has
+                // (hiding the app's sidebars widens both), within limits that
+                // keep lines readable; the rail only appears when it fits
+                // beside a full column. See `OverviewPageLayout`.
+                let layout = OverviewPageLayout(width: proxy.size.width)
+                let showsContents = layout.railWidth != nil
+                let leading = layout.leading
                 ScrollViewReader { reader in
                     ZStack(alignment: .topLeading) {
                         ScrollView {
                             lessonColumn(overview)
-                                .frame(width: min(OverviewMetrics.measure, proxy.size.width - 48),
-                                       alignment: .leading)
+                                .frame(width: layout.measure, alignment: .leading)
                                 .padding(.leading, leading)
                                 .padding(.vertical, 32)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .coordinateSpace(name: Self.scrollSpace)
+                        .onPreferenceChange(LessonTops.self) { tops in
+                            // Only a change of lesson redraws the rail, not every scrolled point.
+                            let reading = tops.filter { $0.value <= 140 }.max { $0.value < $1.value }?.key
+                                ?? overview.entries.first?.id
+                            if reading != currentLesson { currentLesson = reading }
                         }
                         // Outside the scroll view, so it stays put while the
                         // lesson scrolls beside it -- a contents list that
                         // scrolls away is only useful at the top of the page.
                         if showsContents {
-                            LessonContents(entries: overview.entries) { anchor in
-                                withAnimation(Motion.glideInOut) {
-                                    reader.scrollTo(anchor, anchor: .top)
-                                }
+                            LessonContents(entries: overview.entries,
+                                           current: currentLesson ?? overview.entries.first?.id) { anchor in
+                                jump(to: anchor, in: overview, reader: reader)
                             }
-                            .frame(width: OverviewMetrics.contentsWidth, alignment: .leading)
-                            .padding(.leading, leading + OverviewMetrics.measure + OverviewMetrics.contentsGap)
+                            .frame(width: layout.railWidth ?? 0, alignment: .leading)
+                            .padding(.leading, leading + layout.measure + layout.gap)
                             .padding(.top, 36)
                         }
                     }
@@ -167,31 +177,67 @@ struct DeckOverviewView: View {
     /// Every note's lesson in reading order, with a rule between them so a
     /// multi-note deck reads as a sequence of lessons rather than one run of
     /// unrelated sections.
+    ///
+    /// Lazy, so only the lessons near the screen are built: a course or
+    /// All Cards page holds a dozen or more lessons with charts and
+    /// diagrams, and laying them all out at once made scrolling choppy.
     private func lessonColumn(_ overview: DeckOverview) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        LazyVStack(alignment: .leading, spacing: 0) {
             creditLine(overview)
                 .padding(.bottom, 12)
+            if !overview.writable.isEmpty {
+                missingStrip(overview)
+                    .padding(.bottom, overview.staleEntries.isEmpty ? 28 : 10)
+            }
             if !overview.staleEntries.isEmpty {
                 staleStrip(overview)
                     .padding(.bottom, 28)
             }
             ForEach(Array(overview.entries.enumerated()), id: \.element.id) { index, entry in
-                if index > 0 {
-                    Rectangle()
-                        .fill(GRASPColor.hairline)
-                        .frame(height: 1)
-                        .padding(.vertical, 40)
+                // One child per lesson, so the lazy stack can build each on its own.
+                VStack(alignment: .leading, spacing: 0) {
+                    if index > 0 {
+                        Rectangle()
+                            .fill(GRASPColor.hairline)
+                            .frame(height: 1)
+                            .padding(.vertical, 40)
+                    }
+                    // Staleness is said once, by `staleNotice` above the
+                    // lessons, with each changed note's own header carrying a
+                    // small "Out of date" chip -- not a third banner per note.
+                    OverviewSectionsView(overview: entry) { cardIds in
+                        if let first = cardIds.first { onOpenCard(first) }
+                    }
                 }
-                // Staleness is said once, by `staleNotice` above the
-                // lessons, with each changed note's own header carrying a
-                // small "Out of date" chip -- not a third banner per note.
-                OverviewSectionsView(overview: entry) { cardIds in
-                    if let first = cardIds.first { onOpenCard(first) }
-                }
+                .background(GeometryReader { geometry in
+                    Color.clear.preference(key: LessonTops.self,
+                                           value: [entry.id: geometry.frame(in: .named(Self.scrollSpace)).minY])
+                })
                 .id(entry.id)
             }
             footer(overview)
                 .padding(.top, 32)
+        }
+    }
+
+    private static let scrollSpace = "overviewScroll"
+
+    /// A contents link inside a lesson the lazy column hasn't built yet
+    /// can't be scrolled to directly: go to its lesson first, which builds
+    /// it, then to the section.
+    private func jump(to anchor: String, in overview: DeckOverview, reader: ScrollViewProxy) {
+        let lesson = overview.entries.first { entry in
+            entry.id == anchor || anchor.hasPrefix(entry.materialId + "#") || entry.sections.contains { $0.id == anchor }
+        }
+        // Lessons the column hasn't built yet are laid out at an estimated
+        // height, so one jump can land short. Go to the lesson, then to the
+        // target, and settle on it again once the lessons around it exist.
+        if let lesson { reader.scrollTo(lesson.id, anchor: .top) }
+        Task { @MainActor in
+            for delay in [60, 140, 260] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                reader.scrollTo(anchor, anchor: .top)
+            }
         }
     }
 
@@ -210,6 +256,14 @@ struct DeckOverviewView: View {
                      + "model on this Mac, or Google Gemini in the cloud. None is set up right "
                      + "now. Settings → AI has the setup, and everything else in GRASP works "
                      + "without it.")
+            }
+        } else if isWriting {
+            // The strip above says which note and how far along; this says what to expect.
+            ContentUnavailableView {
+                Label("Writing your overview", systemImage: "text.book.closed")
+            } description: {
+                Text("Each note's overview appears here as soon as it's written. "
+                     + "You can keep using GRASP while it works.")
             }
         } else if writable.isEmpty, let overview, !overview.missing.isEmpty {
             ContentUnavailableView {
@@ -324,7 +378,7 @@ struct DeckOverviewView: View {
     private func creditLine(_ overview: DeckOverview) -> some View {
         let notes = overview.entries.count
         return HStack(spacing: 6) {
-            Image(systemName: AIGlyph.symbol)
+            AIGlyph.image
                 .font(.graspUI(size: 10, weight: .semibold))
                 .foregroundStyle(GRASPColor.accent)
             // How many are out of date is the strip's to say, once.
@@ -336,6 +390,44 @@ struct DeckOverviewView: View {
 
     /// The Overview's status strip -- at the top of the lessons, scrolling
     /// with them, not pinned -- with its one action.
+    /// Notes behind this deck with no overview yet -- after a run that was
+    /// stopped or interrupted, or a note added later. One click writes them.
+    private func missingStrip(_ overview: DeckOverview) -> some View {
+        let missing = overview.writable
+        let names = missing.prefix(2).map(\.title).joined(separator: ", ")
+        let more = missing.count > 2 ? " and \(missing.count - 2) more" : ""
+        return HStack(spacing: 10) {
+            Image(systemName: "text.badge.plus")
+                .font(.graspUI(size: 12))
+                .foregroundStyle(GRASPColor.textTertiary)
+            Text(missing.count == 1
+                 ? "1 note has no overview yet: \(names)"
+                 : "\(missing.count) notes have no overview yet: \(names)\(more)")
+                .graspType(.body)
+                .foregroundStyle(GRASPColor.textSecondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button {
+                prepare(missing.map(\.materialId))
+            } label: {
+                HStack(spacing: 6) {
+                    AIGlyph.image
+                        .font(.graspUI(size: 11, weight: .semibold))
+                        .foregroundStyle(GRASPColor.accent)
+                    Text(missing.count == 1 ? "Write it" : "Write them")
+                }
+            }
+            .buttonStyle(GRASPQuietButton())
+            .disabled(isWriting || !isGeneratorAvailable)
+            .help("Write overviews for just the notes that don't have one")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(GRASPColor.surface, in: RoundedRectangle(cornerRadius: GRASPRadius.inner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: GRASPRadius.inner, style: .continuous).strokeBorder(GRASPColor.hairline))
+    }
+
     private func staleStrip(_ overview: DeckOverview) -> some View {
         let stale = overview.staleEntries
         return HStack(spacing: 10) {
@@ -353,7 +445,7 @@ struct DeckOverviewView: View {
                 prepare(stale.map(\.materialId))
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: AIGlyph.symbol)
+                    AIGlyph.image
                         .font(.graspUI(size: 11, weight: .semibold))
                         .foregroundStyle(GRASPColor.accent)
                     Text("Rewrite all")
@@ -379,18 +471,19 @@ struct DeckOverviewView: View {
     }
 
     private func prepare(_ materialIds: [String]) {
-        pendingTargets = materialIds
-        hasMathInScope = (try? store.overviewMaterials(inDecks: deckIds))?
+        guard !materialIds.isEmpty else { return }
+        let mentionsMath = (try? store.overviewMaterials(inDecks: deckIds))?
             .contains { (try? store.noteText(forMaterial: $0.id))??.hasMath == true } ?? false
         Task {
             let generator = await CardGenerators.select()
             let origin = OverviewOrigin.of(generator)
-            generatorOrigin = origin?.origin
-            cloudModel = origin?.origin == .cloud ? origin?.model : nil
-            quotaWarning = AIQuotaEstimate.warning(
-                needed: AIQuotaEstimate.overviewRequests(notes: materialIds.count), mode: AIPreferences.mode
-            )
-            showingConfirmation = true
+            confirmation = OverviewRun(
+                materialIds: materialIds,
+                mentionsMath: mentionsMath,
+                generator: origin?.origin,
+                cloudModel: origin?.origin == .cloud ? origin?.model : nil,
+                quotaWarning: AIQuotaEstimate.warning(
+                    needed: AIQuotaEstimate.overviewRequests(notes: materialIds.count), mode: AIPreferences.mode))
         }
     }
 
@@ -578,46 +671,100 @@ struct WriteOverviewsSheet: View {
 /// summary of the whole deck -- reading down it is reading the argument of
 /// the lecture. That's the other reason the headings are written as
 /// sentences rather than topics.
+/// Where each built lesson's top sits in the scroll view, by lesson id.
+private struct LessonTops: PreferenceKey {
+    static let defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// The "On this page" rail: every lesson under its lecture tag ("MODULE 2 ·
+/// SEP 3"), with only the lesson being read opened to its sections, so a
+/// course of a dozen lessons reads as a list of lectures, not a wall of
+/// headings. It keeps the open lesson in view as the page scrolls.
 private struct LessonContents: View {
     let entries: [RenderedOverview]
+    let current: String?
     let onJump: (String) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("On this page")
-                    .graspType(.eyebrow)
-                    .textCase(.uppercase)
-                    .foregroundStyle(GRASPColor.textTertiary)
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("On this page")
+                        .graspType(.eyebrow)
+                        .textCase(.uppercase)
+                        .foregroundStyle(GRASPColor.textTertiary)
 
-                ForEach(entries) { entry in
-                    VStack(alignment: .leading, spacing: 8) {
-                        // With several notes, each lesson's title leads its
-                        // own group; with one, the page title already says it.
-                        if entries.count > 1 {
-                            link(entry.title, anchor: entry.id, isTitle: true)
+                    ForEach(entries) { entry in
+                        let isOpen = entries.count == 1 || entry.id == current
+                        VStack(alignment: .leading, spacing: 7) {
+                            if entries.count > 1 {
+                                lessonLink(entry, isOpen: isOpen)
+                            }
+                            if isOpen {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    ForEach(entry.sections) { section in
+                                        link(section.heading, anchor: section.id)
+                                    }
+                                    if !entry.takeaways.isEmpty {
+                                        link("Key takeaways", anchor: "\(entry.materialId)#takeaways")
+                                    }
+                                }
+                                .padding(.leading, entries.count > 1 ? 10 : 0)
+                                .overlay(alignment: .leading) {
+                                    if entries.count > 1 {
+                                        Rectangle().fill(GRASPColor.accent.opacity(0.6)).frame(width: 2)
+                                    }
+                                }
+                            }
                         }
-                        ForEach(entry.sections) { section in
-                            link(section.heading, anchor: section.id, isTitle: false)
-                        }
-                        if !entry.takeaways.isEmpty {
-                            link("Key takeaways", anchor: "\(entry.materialId)#takeaways", isTitle: false)
-                        }
+                        .id(entry.id)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 24)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollIndicators(.never)
+            .onChange(of: current) { _, open in
+                guard let open else { return }
+                withAnimation(Motion.glide) { reader.scrollTo(open, anchor: .center) }
+            }
         }
-        .scrollIndicators(.never)
     }
 
-    private func link(_ text: String, anchor: String, isTitle: Bool) -> some View {
+    private func lessonLink(_ entry: RenderedOverview, isOpen: Bool) -> some View {
+        Button {
+            onJump(entry.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                if let kicker = entry.kicker {
+                    Text(kicker)
+                        .font(.graspUI(size: 10, weight: .semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(isOpen ? GRASPColor.accent : GRASPColor.textTertiary)
+                }
+                Text(entry.title)
+                    .font(.graspUI(size: 12.5, weight: .semibold))
+                    .foregroundStyle(isOpen ? GRASPColor.textPrimary : GRASPColor.textSecondary)
+                    .lineLimit(isOpen ? 3 : 2)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(entry.title)
+    }
+
+    private func link(_ text: String, anchor: String) -> some View {
         Button {
             onJump(anchor)
         } label: {
             Text(text)
-                .font(.graspUI(size: 12, weight: isTitle ? .semibold : .regular))
-                .foregroundStyle(isTitle ? GRASPColor.textPrimary : GRASPColor.textSecondary)
+                .font(.graspUI(size: 12))
+                .foregroundStyle(GRASPColor.textSecondary)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

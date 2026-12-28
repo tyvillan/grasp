@@ -219,7 +219,7 @@ struct FocusTimerBar: View {
                 Button {
                     model.reset()
                 } label: {
-                    Image(systemName: "xmark").font(.graspUI(size: 10, weight: .semibold))
+                    Image(systemName: "xmark").accessibilityLabel("Stop the focus timer").font(.graspUI(size: 10, weight: .semibold))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(GRASPColor.textTertiary)
@@ -237,7 +237,7 @@ struct FocusTimerBar: View {
             Button {
                 showingSettings = true
             } label: {
-                Image(systemName: "slider.horizontal.3")
+                Image(systemName: "slider.horizontal.3").accessibilityLabel("Focus timer settings")
                     .font(.graspUI(size: 11))
                     .foregroundStyle(GRASPColor.textTertiary)
             }

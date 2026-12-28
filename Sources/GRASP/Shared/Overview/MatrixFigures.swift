@@ -373,10 +373,14 @@ struct RowReductionView: View {
 
             HStack(spacing: 5) {
                 ForEach(0...lastStop, id: \.self) { index in
-                    Circle()
-                        .fill(index == stop ? GRASPColor.accent : index < stop ? GRASPColor.accentMuted : GRASPColor.hairlineStrong)
-                        .frame(width: 6, height: 6)
-                        .onTapGesture { stop = index }
+                    Button { stop = index } label: {
+                        Circle()
+                            .fill(index == stop ? GRASPColor.accent : index < stop ? GRASPColor.accentMuted : GRASPColor.hairlineStrong)
+                            .frame(width: 6, height: 6)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Step \(index + 1) of \(lastStop + 1)")
+                    .accessibilityAddTraits(index == stop ? .isSelected : [])
                 }
             }
             .frame(maxWidth: .infinity)
@@ -487,6 +491,10 @@ struct WorkedExampleView: View {
         }
     }
 
+    static func looksLikeCode(_ text: String) -> Bool {
+        [";", "{", "}", "()", "==", "->", "[", "<<", ">>", "//"].contains { text.contains($0) }
+    }
+
     private func stepRow(index: Int, step: OverviewExampleStep) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(index + 1)")
@@ -501,7 +509,10 @@ struct WorkedExampleView: View {
                     .foregroundStyle(GRASPColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let result = step.result {
-                    MathText(text: result, isMath: isMath)
+                    // Monospace is for math and code; a sentence like "Clean air
+                    // must drop" in it reads as a terminal printout.
+                    MathText(text: result, isMath: isMath,
+                             style: isMath || Self.looksLikeCode(result) ? .mono : .prose)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                         .background(GRASPColor.inset, in: RoundedRectangle(cornerRadius: 6, style: .continuous))

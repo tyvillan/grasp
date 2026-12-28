@@ -54,6 +54,8 @@ struct DeckDetailView: View {
     /// `store.revision` change, which is what keeps the "All Cards" master
     /// category current as decks (not just cards) come and go.
     @State private var scopeDeckIds: [String] = []
+    /// Programs to build step by step; a deck that has any shows only those.
+    @State private var buildPrograms: [BuildProgram] = []
     @State private var cards: [Card] = []
     @State private var editingCard: Card?
     @State private var viewingMaterialId: String?
@@ -116,6 +118,10 @@ struct DeckDetailView: View {
     private struct GenerationNotice { let message: String; let isError: Bool }
     private var reduceMotion: Bool { Motion.isReduced }
     @State private var showingGenerateSheet = false
+    @State private var choosingSourceFiles = false
+    @State private var sharingDeck: Deck?
+    /// The files the last "write from these files" run used, so Retry repeats it.
+    @State private var lastChosenFileIds: Set<String>?
     @State private var learnLevels: [String: LearnEngine.Level] = [:]
     /// The meter's view of each card, and the note filter a "Weakest
     /// notes" row sets (nil: not filtering; `.some(nil)` is the "Other" group).
@@ -168,6 +174,8 @@ struct DeckDetailView: View {
     @Namespace private var tabSwitch
     /// Opens the editor for a new question on the Questions tab.
     @State private var isWritingQuestion = false
+    /// Select mode on the Questions tab; its Select button sits beside Add.
+    @State private var isSelectingQuestions = false
     /// Opens "Generate questions with AI" on the Questions tab.
     @State private var isGeneratingQuestions = false
     @State private var isImportingPhoto = false
@@ -287,7 +295,7 @@ struct DeckDetailView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Image(systemName: "arrow.up.arrow.down.circle")
+            Image(systemName: "arrow.up.arrow.down.circle").accessibilityLabel("Sort cards: \(cardSortOption.label)")
                 .font(.graspUI(size: 14))
                 .foregroundStyle(GRASPColor.textSecondary)
         }
@@ -397,7 +405,28 @@ struct DeckDetailView: View {
         }
     }
 
-    var body: some View {
+    /// A deck of programs: their list, with none of the card tools.
+    private var buildPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(deckName)
+                    .font(.graspDisplay(30))
+                    .tracking(-0.6)
+                    .foregroundStyle(GRASPColor.textPrimary)
+                BuildProgramList(programs: buildPrograms)
+            }
+            .padding(18)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var deckContent: some View {
+        if buildPrograms.isEmpty { cardDeckContent } else { buildPage }
+    }
+
+    private var cardDeckContent: some View {
         VStack(spacing: 0) {
             deckHeader
             // Card generation has its own strip, at the top of the list.
@@ -430,13 +459,19 @@ struct DeckDetailView: View {
                 ScrollView {
                     QuestionsTab(deckIds: scopeDeckIds, courseId: courseId, isWriting: $isWritingQuestion,
                                  isGenerating: $isGeneratingQuestions, isImportingPhoto: $isImportingPhoto,
-                                 decks: scopeDecksForQuestions, scopeName: deckName)
+                                 decks: scopeDecksForQuestions, scopeName: deckName,
+                                 externalSelecting: $isSelectingQuestions)
                         .frame(maxWidth: .infinity)
                 }
             }
         }
+    }
+
+    var body: some View {
+        deckContent
         .background(GRASPColor.canvas)
         .navigationTitle(deckName)
+        .onChange(of: contentTab) { isSelectingQuestions = false }
         .task(id: scope) { loadScopeIdentity() }
         .onChange(of: store.revision) { load() }
         // Sticky across deck switches on purpose -- someone comparing two
@@ -529,6 +564,15 @@ struct DeckDetailView: View {
         }
         .sheet(isPresented: $isCreatingCard, onDismiss: load) {
             CardCreateSheet(courseId: courseId, deckId: defaultCardCreateDeckId)
+        }
+        .sheet(item: $sharingDeck) { deck in ShareDeckSheet(deck: deck) }
+        .sheet(isPresented: $choosingSourceFiles) {
+            if let courseId {
+                ChooseSourceFilesSheet(courseId: courseId, deckName: deckName) { ids in
+                    lastChosenFileIds = ids
+                    generateFromCourse(onlyMaterialIds: ids)
+                }
+            }
         }
         .sheet(isPresented: $showingGenerateSheet) {
             GenerateCardsSheet { maxPerNote, topic in
@@ -757,7 +801,14 @@ struct DeckDetailView: View {
         switch contentTab {
         case .cards: addMenuButton
         case .overview: editMenuButton
-        case .questions: questionsAddMenuButton
+        case .questions:
+            questionsAddMenuButton
+            if !isSelectingQuestions {
+                Button("Select") { isSelectingQuestions = true }
+                    .buttonStyle(GRASPQuietButton())
+                    .lineLimit(1).fixedSize()
+                    .help("Pick several questions to move, copy, suspend or delete")
+            }
         }
         overflowMenu
     }
@@ -772,7 +823,7 @@ struct DeckDetailView: View {
             if onCards { showingGenerateSheet = true } else { requestOverviewRewrite(.all) }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: AIGlyph.symbol)
+                AIGlyph.image
                     .font(.graspUI(size: 11, weight: .semibold))
                     .foregroundStyle(GRASPColor.accent)
                 if !isCompact {
@@ -823,6 +874,10 @@ struct DeckDetailView: View {
             // course, not a deck, so it has none of these.
             if case .deck(let id) = scope, let deck = (try? store.deck(id)) ?? nil {
                 items.append(.divider)
+                items.append(.action("Share deck…", systemImage: "square.and.arrow.up",
+                                     help: "Save this deck as a file a classmate can open in GRASP, or print it") {
+                    sharingDeck = deck
+                })
                 items.append(.action("Rename deck…", systemImage: "pencil") { renamingDeck = deck })
                 items.append(.action(deck.manualLessonDate == nil ? "Set lecture date…" : "Change lecture date…",
                                      systemImage: "calendar") { datingDeck = deck })
@@ -904,6 +959,11 @@ struct DeckDetailView: View {
                         help: "New draft cards for concepts this deck's notes mention that have no card yet") {
                     showingGenerateSheet = true
                 },
+                .action("Generate cards from chosen files…", ai: true,
+                        disabled: !isGeneratorAvailable || aiBusy || generationTargetDeckId == nil || courseFileCount == 0,
+                        help: "The AI reads only the course files you pick, instead of all of them") {
+                    choosingSourceFiles = true
+                },
                 .action(isRefiningDeck ? "Refining…" : "Refine deck with AI", ai: true,
                         disabled: !isGeneratorAvailable || isRefiningDeck || aiBusy || refineCount(.everything) == 0,
                         help: "Checks every card against its own note and cleans up wording") {
@@ -914,6 +974,12 @@ struct DeckDetailView: View {
                 .divider,
             ]
             items += addSourceItems
+            if let courseId {
+                items.append(.action("Add a shared deck…", systemImage: "square.and.arrow.down",
+                                     help: "Open a GRASP deck file someone sent you") {
+                    DeckFileImporter.chooseAndImport(into: courseId, store: store)
+                })
+            }
             return items
         }
         .tutorialTarget(.addMenu)
@@ -1230,7 +1296,7 @@ struct DeckDetailView: View {
             Button {
                 additionFailure = nil
             } label: {
-                Image(systemName: "xmark")
+                Image(systemName: "xmark").accessibilityLabel("Dismiss")
                     .font(.graspUI(size: 11, weight: .semibold))
                     .foregroundStyle(GRASPColor.textTertiary)
                     .frame(width: 22, height: 22)
@@ -1245,6 +1311,12 @@ struct DeckDetailView: View {
     }
 
     // MARK: - Empty deck
+
+    /// "Add files to this deck" inside a deck, plain "Add files" on All Cards.
+    private var addFilesButtonTitle: String {
+        if case .deck = scope { return "Add files to this deck" }
+        return "Add files"
+    }
 
     /// The deck to write into: the open one, or a course's first deck.
     private var generationTargetDeckId: String? {
@@ -1264,10 +1336,11 @@ struct DeckDetailView: View {
                     // The one filled button on an empty deck: Study is
                     // disabled here, so this is the page's yellow.
                     Button {
+                        lastChosenFileIds = nil
                         generateFromCourse()
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: AIGlyph.symbol)
+                            AIGlyph.image
                                 .font(.graspUI(size: 17, weight: .semibold))
                             Text("Generate cards from your notes")
                                 .font(.graspUI(size: 16, weight: .semibold))
@@ -1283,6 +1356,36 @@ struct DeckDetailView: View {
                          : "Set up an AI model in Settings → AI to write cards")
                         .graspType(.meta)
                         .foregroundStyle(GRASPColor.textTertiary)
+                    Button {
+                        choosingSourceFiles = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checklist")
+                                .font(.graspUI(size: 14, weight: .semibold))
+                            Text("Choose which files")
+                                .font(.graspUI(size: 14, weight: .semibold))
+                        }
+                        .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(GRASPQuietButton())
+                    .disabled(!canGenerate)
+                    .help("Write cards from only the files you pick")
+                    // The yellow button above writes from every file in the
+                    // course. This one brings a file in for this deck only.
+                    Button {
+                        onAddFiles()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.badge.plus")
+                                .font(.graspUI(size: 14, weight: .semibold))
+                            Text(addFilesButtonTitle)
+                                .font(.graspUI(size: 14, weight: .semibold))
+                        }
+                        .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(GRASPQuietButton())
+                    .disabled(store.isImporting)
+                    .help("Choose a file. Its cards go into this deck.")
                 } else {
                     Button {
                         onAddFiles()
@@ -1299,7 +1402,7 @@ struct DeckDetailView: View {
                     }
                     .buttonStyle(GRASPQuietButton())
                     HStack(spacing: 6) {
-                        Image(systemName: AIGlyph.symbol).font(.graspUI(size: 10, weight: .semibold))
+                        AIGlyph.image.font(.graspUI(size: 10, weight: .semibold))
                         Text("Generate cards")
                     }
                     .font(.graspUI(size: 13.5, weight: .medium))
@@ -1318,7 +1421,7 @@ struct DeckDetailView: View {
                             .foregroundStyle(GRASPColor.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         if hasFiles {
-                            Button("Retry") { generateFromCourse() }
+                            Button("Retry") { generateFromCourse(onlyMaterialIds: lastChosenFileIds) }
                                 .buttonStyle(GRASPQuietButton())
                                 .disabled(!canGenerate)
                         }
@@ -1346,7 +1449,7 @@ struct DeckDetailView: View {
 
     /// Writes the deck's first cards from the course's notes. Same strip as
     /// "Generate cards"; failures come back as a notice with Retry.
-    private func generateFromCourse() {
+    private func generateFromCourse(onlyMaterialIds: Set<String>? = nil) {
         guard let courseId, let deckId = generationTargetDeckId else { return }
         let generation = scopeGeneration
         generationNotice = nil
@@ -1355,7 +1458,7 @@ struct DeckDetailView: View {
             let notice: GenerationNotice?
             do {
                 let outcome = try await AIProgress.$current.withValue(run.reporter(forUnit: 0)) {
-                    try await store.generateCards(fromCourse: courseId, intoDeck: deckId)
+                    try await store.generateCards(fromCourse: courseId, intoDeck: deckId, onlyMaterialIds: onlyMaterialIds)
                 }
                 switch outcome {
                 case .noMaterials:
@@ -1396,7 +1499,7 @@ struct DeckDetailView: View {
         let written = DeckCardCounts.newCount(recent: recentAIIds, held: countHeldIds)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-            Image(systemName: AIGlyph.symbol)
+            AIGlyph.image
                 .font(.graspUI(size: 13, weight: .semibold))
                 .foregroundStyle(GRASPColor.accent)
                 .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
@@ -1796,6 +1899,7 @@ struct DeckDetailView: View {
             // added or removed already is.
             scopeDeckIds = store.deckIds(in: scope)
         }
+        if case .deck(let id) = scope { buildPrograms = store.buildPrograms(inDeck: id) } else { buildPrograms = [] }
         cards = (try? store.cards(inDecks: scopeDeckIds)) ?? []
         reviewNotes = CardQuality.reviewNotes(for: cards)
         learnLevels = (try? store.learnLevels(forDecks: scopeDeckIds)) ?? [:]
@@ -1987,7 +2091,7 @@ private struct GenerateCardsSheet: View {
                 dismiss()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: AIGlyph.symbol).font(.graspUI(size: 11, weight: .semibold))
+                    AIGlyph.image.font(.graspUI(size: 11, weight: .semibold))
                     Text("Generate cards")
                 }
             }
@@ -2051,7 +2155,7 @@ private struct CardPreviewPane: View {
                 .foregroundStyle(GRASPColor.textTertiary)
             Spacer(minLength: 8)
             Button(action: onClose) {
-                Image(systemName: "xmark")
+                Image(systemName: "xmark").accessibilityLabel("Close preview")
                     .font(.graspUI(size: 10, weight: .semibold))
                     .foregroundStyle(GRASPColor.textSecondary)
                     .frame(width: 20, height: 20)
@@ -2179,7 +2283,7 @@ private struct CardPreviewPane: View {
 
     private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Image(systemName: symbol).accessibilityLabel(help)
                 .font(.graspUI(size: 12))
                 .foregroundStyle(GRASPColor.textSecondary)
                 .frame(width: 26, height: 26)
@@ -2250,6 +2354,7 @@ private struct FilterPills: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .graspTypeCap()
             }
         }
         .padding(2)
@@ -2378,7 +2483,7 @@ private struct CardRow: View {
                     // wrote. Approving it takes the sparkle away; the
                     // "from <note>" line below stays.
                     if card.origin == .aiGenerated && card.status == .draft {
-                        Image(systemName: AIGlyph.symbol)
+                        AIGlyph.image
                             .font(.graspUI(size: 11, weight: .semibold))
                             .foregroundStyle(GRASPColor.accent)
                             .help("Written by the AI. Check it against your notes")
@@ -2461,7 +2566,7 @@ private struct CardRow: View {
                     Divider()
                     Button("Delete", role: .destructive, action: onDelete)
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis.circle").accessibilityLabel("More")
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -2493,7 +2598,7 @@ private struct CardRow: View {
     /// showing in the pane.
     private var previewButton: some View {
         Button(action: onPreview) {
-            Image(systemName: "eye")
+            Image(systemName: "eye").accessibilityLabel("Preview")
                 .font(.graspUI(size: 12))
                 .foregroundStyle(GRASPColor.textSecondary)
                 .frame(width: 24, height: 24)
@@ -2508,7 +2613,7 @@ private struct CardRow: View {
     @ViewBuilder private var approveButton: some View {
         if card.status == .draft {
             Button(action: onApprove) {
-                Image(systemName: "checkmark")
+                Image(systemName: "checkmark").accessibilityLabel("Approve")
                     .font(.graspUI(size: 11, weight: .semibold))
                     .foregroundStyle(GRASPColor.success)
                     .frame(width: 24, height: 24)

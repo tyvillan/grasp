@@ -12,7 +12,8 @@ enum DebugLaunch {
     static var course: String? { env["GRASP_OPEN_COURSE"] }
     /// Then this deck (by name, or "All Cards").
     static var deck: String? { env["GRASP_OPEN_DECK"] }
-    /// Then start a mode: study, learn, test, overview.
+    /// Then start a mode: study, learn, test, overview. With test, set
+    /// GRASP_TEST_START=1 as well to skip the setup sheet (read in TestSetupSheet).
     static var mode: String? { env["GRASP_OPEN_MODE"] }
     /// Open this tab: study, settings.
     static var tab: String? { env["GRASP_TAB"] }

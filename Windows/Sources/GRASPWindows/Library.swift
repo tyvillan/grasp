@@ -263,7 +263,7 @@ final class Library {
     }
 
     /// Runs a write, then reloads and schedules a sync, as every change does.
-    private func change(_ body: (Database) throws -> Void) {
+    func change(_ body: (Database) throws -> Void) {
         write(body)
         reload()
         account?.noteLocalChange()
@@ -291,45 +291,6 @@ final class Library {
     /// A course's name, archived ones included (an exam keeps its label).
     func courseName(_ courseId: String) -> String? {
         course(courseId)?.name ?? archivedCourses.first { $0.id == courseId }?.name
-    }
-
-    /// Courses newest semester first, then "No Timeline", as the Mac's
-    /// sidebar lists them. Semesters with no live course are left out.
-    var courseSections: [(title: String, courses: [Course])] {
-        var sections = semesters.reversed().compactMap { semester -> (String, [Course])? in
-            guard let courses = coursesBySemester[semester.id], !courses.isEmpty else { return nil }
-            return (semester.name, courses)
-        }
-        if let unfiled = coursesBySemester[nil], !unfiled.isEmpty {
-            sections.append(("No Timeline", unfiled))
-        }
-        return sections
-    }
-
-    /// The Mac sidebar's grouping (`SidebarView`, `CourseColors.swift`): the
-    /// current term, then catch-all groups like "Other", then courses with no
-    /// timeline. Every other term is folded into `pastTerms`.
-    var sidebarGroups: (current: [(title: String, courses: [Course])],
-                        past: [(title: String, courses: [Course])]) {
-        func isTerm(_ semester: Semester) -> Bool {
-            semester.slug.range(of: #"^(spring|summer|fall|winter)-\d{4}$"#, options: .regularExpression) != nil
-        }
-        let live = semesters.filter { !(coursesBySemester[$0.id] ?? []).isEmpty }
-        let terms = live.filter(isTerm)
-        let now = Date()
-        let currentTerm = terms.first { term in
-            guard let start = term.startsOn, let end = term.endsOn else { return false }
-            return start <= now && now <= end
-        } ?? terms.max { $0.sortKey < $1.sortKey }
-        var current: [(title: String, courses: [Course])] = []
-        if let currentTerm { current.append((currentTerm.name, coursesBySemester[currentTerm.id] ?? [])) }
-        for semester in live.filter({ !isTerm($0) }).sorted(by: { $0.sortKey > $1.sortKey }) {
-            current.append((semester.name, coursesBySemester[semester.id] ?? []))
-        }
-        if let unfiled = coursesBySemester[nil], !unfiled.isEmpty { current.append(("No timeline", unfiled)) }
-        let past = terms.filter { $0.id != currentTerm?.id }.sorted { $0.sortKey > $1.sortKey }
-            .map { (title: $0.name, courses: coursesBySemester[$0.id] ?? []) }
-        return (current, past)
     }
 
     func course(_ id: String) -> Course? {

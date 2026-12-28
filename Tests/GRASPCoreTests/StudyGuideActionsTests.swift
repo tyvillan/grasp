@@ -207,6 +207,7 @@ struct StudyGuideActionsTests {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("grasp-guide-import-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent("ECO 2023 - Exam 1 Study Guide.md")
         let body = Self.studentGuide + "\n" + String(repeating: "More review text for the exam. ", count: 10)
         try body.write(to: file, atomically: false, encoding: .utf8)
@@ -276,6 +277,7 @@ struct StudyGuideActionsTests {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("grasp-guide-stale-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent("ECO 2023 - Exam 1 Study Guide.md")
         try (Self.studentGuide + "\n" + String(repeating: "More review text for the exam. ", count: 10))
             .write(to: file, atomically: false, encoding: .utf8)

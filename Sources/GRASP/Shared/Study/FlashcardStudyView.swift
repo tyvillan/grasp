@@ -119,7 +119,7 @@ struct FlashcardStudyView: View {
                 Button {
                     dismiss()
                 } label: {
-                    Image(systemName: "xmark")
+                    Image(systemName: "xmark").accessibilityLabel("End session")
                         .font(.graspUI(size: 11, weight: .semibold))
                         .foregroundStyle(GRASPColor.textSecondary)
                         .frame(width: 22, height: 22)
@@ -137,6 +137,9 @@ struct FlashcardStudyView: View {
                         .graspType(.meta)
                         .textCase(.uppercase)
                         .tracking(0.7)
+                        // One line at large text sizes: shrink a little rather than break a word.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .foregroundStyle(GRASPColor.textTertiary)
                 }
 
@@ -145,11 +148,14 @@ struct FlashcardStudyView: View {
                 Text("\(min(index, queue.count)) / \(queue.count)")
                     .graspType(.numeralSmall)
                     .foregroundStyle(GRASPColor.textSecondary)
+                    .accessibilityLabel("\(min(index, queue.count)) of \(queue.count) cards done")
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
 
             ProgressBar(value: min(index, queue.count), total: queue.count, height: progressFlash ? 4 : 2)
+                // The count beside the title already says this.
+                .accessibilityHidden(true)
                 .brightness(progressFlash ? 0.15 : 0)
                 .animation(Motion.snappy, value: progressFlash)
         }
@@ -235,6 +241,32 @@ struct FlashcardStudyView: View {
         .scaleEffect(flipScale)
         .contentShape(Rectangle())
         .onTapGesture { flip() }
+        // VoiceOver: the card is one element. Activating it shows the answer
+        // with no animation and reads it; the two verdicts are actions on the
+        // card too, so a whole card can be studied without leaving it.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isFlipped ? "Question: \(card.front). Answer: \(card.back)" : "Question: \(card.front)")
+        .accessibilityValue((meterStates[card.id] ?? .of(level: nil)).accessibilityLabel)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(isFlipped ? "Hides the answer" : "Shows the answer")
+        .accessibilityAction { revealForVoiceOver(card) }
+        .accessibilityActions {
+            if isFlipped {
+                Button("Needs Review") { submitMastery(false) }
+                Button("I Know This") { submitMastery(true) }
+            }
+        }
+    }
+
+    /// Reveal or hide without the flip, then read the answer out.
+    private func revealForVoiceOver(_ card: Card) {
+        var plain = Transaction()
+        plain.disablesAnimations = true
+        withTransaction(plain) {
+            flipScale = 1
+            isFlipped.toggle()
+        }
+        if isFlipped { AccessibilityNotification.Announcement(card.back).post() }
     }
 
     /// Reveal (or hide) the answer: the card eases to 0.96 and back while the
@@ -274,6 +306,7 @@ struct FlashcardStudyView: View {
                         Text("Reveal answer").graspType(.body).fontWeight(.semibold)
                         if KeyHints.shown {
                             Text("Space")
+                                .accessibilityHidden(true)
                                 .graspType(.meta)
                                 .foregroundStyle(GRASPColor.ink)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
@@ -306,6 +339,7 @@ struct FlashcardStudyView: View {
                 Text(title)
                 if KeyHints.shown {
                     Text(key)
+                        .accessibilityHidden(true)
                         .graspType(.meta)
                         // Full-strength text: the dimmed key hint fell under
                         // 4.5:1 on its tinted background.
@@ -316,6 +350,7 @@ struct FlashcardStudyView: View {
             }
         }
         .buttonStyle(GRASPVerdictButton(tint: color))
+        .accessibilityHint(understood ? "Counts this card as known" : "Brings this card back sooner")
     }
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
@@ -462,12 +497,12 @@ struct SessionCompleteView: View {
                     .padding(.top, 10)
 
                 HStack(spacing: 0) {
-                    tally(shownUnderstood, "understood", GRASPColor.success)
+                    tally(shownUnderstood, final: understood, "understood", GRASPColor.success)
                     Rectangle()
                         .fill(GRASPColor.hairline)
                         .frame(width: 1, height: 40)
                         .padding(.horizontal, 30)
-                    tally(shownReview, "to review", GRASPColor.accent)
+                    tally(shownReview, final: toReview, "to review", GRASPColor.accent)
                 }
                 .padding(.top, 26)
 
@@ -515,14 +550,19 @@ struct SessionCompleteView: View {
         }
     }
 
-    private func tally(_ value: Int, _ label: String, _ tint: Color) -> some View {
+    /// `value` counts up on screen; VoiceOver reads `final` straight away.
+    private func tally(_ value: Int, final: Int, _ label: String, _ tint: Color) -> some View {
         VStack(spacing: 2) {
             Text("\(value)")
                 .font(.graspDisplay(44))
+                // A count, not reading text: capped like the tab bar so it can't crowd its label out.
+                .dynamicTypeSize(...DynamicTypeSize.graspCap)
                 .monospacedDigit()
                 .contentTransition(.numericText(value: Double(value)))
                 .foregroundStyle(tint)
             Text(label).graspType(.meta).foregroundStyle(GRASPColor.textTertiary)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(final) \(label)")
     }
 }

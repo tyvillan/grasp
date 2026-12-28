@@ -12,6 +12,10 @@ import CoreGraphics
 public enum ImageExtractor {
     public static func extractText(from url: URL) -> String? {
         #if os(Windows)
+        // A file that isn't a PNG or JPEG is nil before anything else, as
+        // the Vision path below rejects it before checking whether OCR is on.
+        guard let head = try? FileHandle(forReadingFrom: url).read(upToCount: 8),
+              hasImageSignature(head) else { return nil }
         // Windows' own OCR engine (see WindowsOCR); skipped under tests like Vision below.
         guard ProcessInfo.processInfo.environment["GRASP_SKIP_OCR"] != "1" else { return "" }
         return WindowsOCR.extractText(from: url)
@@ -27,5 +31,13 @@ public enum ImageExtractor {
         guard TextRecognition.isEnabled else { return "" }
         return TextRecognition.recognizeText(in: cgImage)
         #endif
+    }
+
+    /// Whether `head`, a file's first bytes, starts the way a PNG or JPEG
+    /// does: the only image types the importer sends here.
+    static func hasImageSignature(_ head: Data) -> Bool {
+        let bytes = [UInt8](head)
+        if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return true }
+        return bytes.starts(with: [0xFF, 0xD8, 0xFF])
     }
 }

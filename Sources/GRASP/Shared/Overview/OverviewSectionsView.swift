@@ -12,6 +12,8 @@ enum OverviewMetrics {
     static let measure: CGFloat = 680
     /// Width of the "On this page" rail.
     static let contentsWidth: CGFloat = 200
+    /// How wide the rail may grow into spare space on a wide window.
+    static let contentsMaxWidth: CGFloat = 300
     static let contentsGap: CGFloat = 48
 }
 
@@ -141,7 +143,7 @@ struct OverviewSectionsView: View {
                         OverviewExport.document(entries: [overview], title: overview.title)
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis.circle").accessibilityLabel("More")
                         .font(.graspUI(size: 13))
                 }
                 .borderlessMenu()
@@ -271,6 +273,11 @@ private struct LessonSectionView: View {
             ForEach(section.visuals) { visual in
                 NoteVisualView(visual: visual)
                     .padding(.top, 2)
+            }
+
+            if let chart = section.chart {
+                EconChartCard(chart: chart)
+                    .padding(.top, 4)
             }
 
             if !slides.isEmpty {

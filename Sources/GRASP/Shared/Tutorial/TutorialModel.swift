@@ -164,6 +164,12 @@ final class TutorialFlow {
     @ObservationIgnored private var frames: [TutorialTarget: (owner: UUID, frame: CGRect)] = [:]
     /// Debug only: act as if no deck page exists (the empty library).
     @ObservationIgnored var ignoresDeckPage = false
+    /// Set when the tour starts on the sample's deck: the screens open that
+    /// deck for it and leave it open when the tour ends. They clear it.
+    @ObservationIgnored var startedFromSample = false
+    /// The sample's deck, when the tour loaded the sample itself (from the
+    /// welcome card), so the Mac can open that deck rather than only its course.
+    @ObservationIgnored var sampleDeckId: String?
 
     init(seen: TutorialSeenStore, platform: TutorialPlatform) {
         self.seen = seen

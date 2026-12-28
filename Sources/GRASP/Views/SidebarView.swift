@@ -17,8 +17,13 @@ struct SidebarView: View {
 
     @State private var editingCourse: Course?
     @State private var deletingCourse: Course?
+    @State private var endingTerm: Semester?
     @AppStorage("sidebarPastTermsOpen") private var pastTermsOpen = false
+    @AppStorage("sidebarArchivedOpen") private var archivedOpen = false
     @Namespace private var selection
+    @State private var draggingCourseId: String?
+    @State private var courseTargetId: String?
+    @State private var courseOrders: [String: [String]] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,20 +35,21 @@ struct SidebarView: View {
                     placeRow(.library, "Library", route: ContentView.libraryRoute)
 
                     if let term = store.currentTerm {
-                        groupLabel(term.name)
-                        ForEach(store.courses(inSemester: term.id)) { courseRow($0) }
+                        termLabel(term.name, action: "End semester", accessibility: "End \(term.name)") { endingTerm = term }
+                        ForEach(ordered(store.courses(inSemester: term.id), group: term.id)) { courseRow($0, group: term.id, in: store.courses(inSemester: term.id)) }
                     }
 
                     ForEach(store.nonTermSemesters) { semester in
                         groupLabel(semester.name)
-                        ForEach(store.courses(inSemester: semester.id)) { courseRow($0) }
+                        ForEach(ordered(store.courses(inSemester: semester.id), group: semester.id)) { courseRow($0, group: semester.id, in: store.courses(inSemester: semester.id)) }
                     }
                     if !store.unfiledCourses.isEmpty {
                         groupLabel("No timeline")
-                        ForEach(store.unfiledCourses) { courseRow($0) }
+                        ForEach(ordered(store.unfiledCourses, group: "unfiled")) { courseRow($0, group: "unfiled", in: store.unfiledCourses) }
                     }
 
                     pastTerms
+                    archived
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 12)
@@ -52,6 +58,7 @@ struct SidebarView: View {
                 // `pastTermsOpen` is stored in defaults, which drops the
                 // surrounding `withAnimation`, so the list animates here.
                 .animation(Motion.glideInOut, value: pastTermsOpen)
+                .animation(Motion.glideInOut, value: archivedOpen)
             }
             .scrollIndicators(.never)
 
@@ -71,6 +78,7 @@ struct SidebarView: View {
         .sheet(item: $editingCourse) { course in
             CourseEditSheet(course: course)
         }
+        .endTermConfirmation($endingTerm)
         .courseDeleteConfirmation($deletingCourse) { deletedId in
             if selectedCourseId == deletedId { selectedCourseId = ContentView.homeRoute }
         }
@@ -91,14 +99,57 @@ struct SidebarView: View {
         (selectedCourseId ?? ContentView.homeRoute) == id
     }
 
-    private func courseRow(_ course: Course) -> some View {
-        SidebarRow(isSelected: isSelected(course.id), namespace: selection) { hovering in
+    private func orderKey(_ group: String) -> String { "courseOrder.\(group)" }
+
+    private func order(for group: String) -> [String] {
+        courseOrders[group] ?? ListOrder.load(orderKey(group))
+    }
+
+    private func ordered(_ courses: [Course], group: String) -> [Course] {
+        ListOrder.apply(courses, saved: order(for: group))
+    }
+
+    /// Where the dragged course would land relative to `id`, within one term.
+    private func indicatorEdge(for id: String, group: String, in courses: [Course]) -> VerticalEdge? {
+        guard courseTargetId == id, let dragging = draggingCourseId, dragging != id else { return nil }
+        let ids = ordered(courses, group: group).map(\.id)
+        guard let from = ids.firstIndex(of: dragging), let to = ids.firstIndex(of: id) else { return nil }
+        return from < to ? .bottom : .top
+    }
+
+    private func reorder(_ droppedId: String, onto target: String, group: String, in courses: [Course]) {
+        let current = ordered(courses, group: group).map(\.id)
+        let updated = DeckCustomOrder.moving(droppedId, onto: target, in: current)
+        guard updated != current else { return }
+        courseOrders[group] = updated
+        ListOrder.save(updated, key: orderKey(group))
+    }
+
+    private func courseRow(_ course: Course, group: String, in courses: [Course]) -> some View {
+        SidebarRow(isSelected: isSelected(course.id), namespace: selection,
+                   dropIndicator: indicatorEdge(for: course.id, group: group, in: courses)) { hovering in
             CourseDot(color: store.courseColor(course), size: 8)
                 .scaleEffect(hovering && !Motion.isReduced ? 1.3 : 1)
                 .animation(Motion.bouncy, value: hovering)
                 .frame(width: 20)
-            Text(course.name)
-                .fixedSize(horizontal: false, vertical: true)
+            if SampleNotes.isSample(course) {
+                // The tag beside the name when both fit on one line, under
+                // it when not, so the name never breaks word by word.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Text(course.name).fixedSize()
+                        SampleTag()
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(course.name)
+                            .fixedSize(horizontal: false, vertical: true)
+                        SampleTag()
+                    }
+                }
+            } else {
+                Text(course.name)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } action: {
             selectedCourseId = course.id
         }
@@ -120,6 +171,10 @@ struct SidebarView: View {
                 onDelete: { deletingCourse = course }
             )
         }
+        .modifier(ReorderDrag(
+            enabled: true, deckId: course.id,
+            dragging: $draggingCourseId, target: $courseTargetId,
+            onMove: { reorder($0, onto: course.id, group: group, in: courses) }))
     }
 
     private func groupLabel(_ text: String) -> some View {
@@ -127,6 +182,24 @@ struct SidebarView: View {
             .padding(.leading, 10)
             .padding(.top, 22)
             .padding(.bottom, 6)
+    }
+
+    /// A term's label with one quiet text button at its trailing edge.
+    private func termLabel(_ text: String, action: String, accessibility: String, perform: @escaping () -> Void) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            SectionLabel(text)
+            Spacer(minLength: 4)
+            Button(action, action: perform)
+                .buttonStyle(.plain)
+                .font(.graspUI(size: 12, weight: .medium))
+                .foregroundStyle(GRASPColor.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel(accessibility)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 22)
+        .padding(.bottom, 6)
     }
 
     /// Every older term behind one row. Opens in place; a selected course
@@ -167,10 +240,58 @@ struct SidebarView: View {
                 // fade-and-rise rather than row by row.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(terms) { term in
-                        groupLabel(term.name)
-                        ForEach(store.courses(inSemester: term.id)) { courseRow($0) }
+                        if term.id == store.reopenableTerm?.id {
+                            termLabel(term.name, action: "Make current", accessibility: "Make \(term.name) current again") {
+                                try? store.reopenTerm(term)
+                            }
+                        } else {
+                            groupLabel(term.name)
+                        }
+                        ForEach(ordered(store.courses(inSemester: term.id), group: term.id)) { courseRow($0, group: term.id, in: store.courses(inSemester: term.id)) }
                     }
                 }
+                .transition(Motion.slide(from: .top, distance: 8))
+            }
+        }
+    }
+}
+
+extension SidebarView {
+    /// Archived courses behind one row under Past terms, so they stay one
+    /// click away without crowding the term lists. A selected archived
+    /// course keeps it open; its menu has Unarchive.
+    @ViewBuilder
+    var archived: some View {
+        let courses = store.archivedCourses
+        if !courses.isEmpty {
+            let open = archivedOpen || courses.contains { $0.id == selectedCourseId }
+            Button {
+                withAnimation(Motion.snappy) { archivedOpen.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.graspUI(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    Text("Archived")
+                    Spacer(minLength: 6)
+                    Text("\(courses.count) course\(courses.count == 1 ? "" : "s")")
+                        .monospacedDigit()
+                }
+                .font(.graspUI(size: 13))
+                .foregroundStyle(GRASPColor.textTertiary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, store.pastTerms.isEmpty ? 18 : 0)
+            .accessibilityLabel(open ? "Hide archived courses" : "Show archived courses, \(courses.count)")
+
+            if open {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(ordered(courses, group: "archived")) { courseRow($0, group: "archived", in: courses) }
+                }
+                .padding(.top, 4)
                 .transition(Motion.slide(from: .top, distance: 8))
             }
         }
@@ -182,15 +303,16 @@ struct SidebarView: View {
 private struct SidebarRow<Label: View>: View {
     let isSelected: Bool
     let namespace: Namespace.ID
+    var dropIndicator: VerticalEdge?
     @ViewBuilder let label: (_ hovering: Bool) -> Label
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                label(hovering)
-            }
+        // A tap gesture, not a Button, so the row can also be dragged.
+        HStack(spacing: 12) {
+            label(hovering)
+        }
             .font(.graspUI(size: 14, weight: isSelected ? .semibold : .regular))
             .foregroundStyle(isSelected ? GRASPColor.textPrimary : GRASPColor.textSecondary)
             .padding(.leading, 12)
@@ -210,11 +332,19 @@ private struct SidebarRow<Label: View>: View {
                         .matchedGeometryEffect(id: "sidebar-selection", in: namespace)
                 }
             }
+            .overlay(alignment: dropIndicator == .top ? .top : .bottom) {
+                if dropIndicator != nil {
+                    Capsule().fill(GRASPColor.brand)
+                        .frame(height: 3)
+                        .padding(.horizontal, 6)
+                        .offset(y: dropIndicator == .top ? -2 : 2)
+                }
+            }
             .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        .onTapGesture(perform: action)
         .onHover { hovering = $0 }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+        .accessibilityAction(.default, action)
     }
 }
 

@@ -194,6 +194,41 @@ struct ProblemTests {
         }
     }
 
+    @Test("a right answer much longer than the wrong ones is caught; close lengths pass")
+    func lopsidedChoices() {
+        let lopsided = ["A tax", "A change in prices",
+                        "A cost or benefit of an action that falls on people outside the transaction", "A subsidy"]
+        #expect(ChoiceBalance.correctStandsOut(lopsided, correct: 2))
+        // The same long option, but wrong: no giveaway.
+        #expect(!ChoiceBalance.correctStandsOut(lopsided, correct: 0))
+        let even = ["It rises, though it sells fewer units", "It falls, because it sells fewer units",
+                    "It stays the same, as the effects cancel", "It rises, because it sells more units"]
+        #expect(!ChoiceBalance.correctStandsOut(even, correct: 0))
+        // Short numeric answers: "$4,000" is half again as long as "$400" but only 2 characters more.
+        #expect(!ChoiceBalance.correctStandsOut(["$400", "$4,000", "$40", "$4"], correct: 1))
+        #expect(!ChoiceBalance.correctStandsOut(["only"], correct: 0))
+        #expect(!ChoiceBalance.correctStandsOut(lopsided, correct: 7))
+    }
+
+    @Test("a draft whose right answer stands out by length is dropped before the second pass")
+    func dropsLopsidedDraft() async {
+        let draft = GeneratedProblem(kind: .multipleChoice, prompt: "Which of these is an externality in this case?",
+                                     choices: ["A tax", "A change in prices",
+                                               "A cost or benefit that falls on people outside the transaction", "A subsidy"],
+                                     correct: 2)
+        await #expect(throws: DraftRejected.self) {
+            _ = try await ProblemBuilder.check(draft, subject: .concepts, using: ProblemGenerator(solver: 2), executor: nil)
+        }
+    }
+
+    @Test("the problems prompt asks for options of matching length")
+    func promptAsksForEvenOptions() {
+        let prompt = OllamaGenerator.problemsPrompt(deckName: "Taxes", courseName: "Microeconomics", noteContext: "notes",
+                                                    cardTerms: [], subject: .concepts, kinds: [.multipleChoice], count: 3)
+        #expect(prompt.contains("about the same length"))
+        #expect(prompt.contains("must not be the longest"))
+    }
+
     @Test("a multiple-choice problem becomes a shuffled choice question; typed ones stay written")
     func roundQuestions() {
         var rng = SystemRandomNumberGenerator()

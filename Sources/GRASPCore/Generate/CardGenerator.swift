@@ -26,6 +26,17 @@ public struct GeneratedTestQuestion: Sendable, Equatable {
 
 /// One figure a generator proposed, and which section (0-based, in the
 /// order the headings were given) it belongs beside.
+/// An economics graph proposed for one section, by its index.
+public struct GeneratedChart: Sendable, Equatable {
+    public let sectionIndex: Int
+    public let chart: OverviewChart
+
+    public init(sectionIndex: Int, chart: OverviewChart) {
+        self.sectionIndex = sectionIndex
+        self.chart = chart
+    }
+}
+
 public struct GeneratedFigure: Sendable, Equatable {
     public let sectionIndex: Int
     public let figure: OverviewFigure
@@ -199,6 +210,13 @@ public protocol CardGenerator: Sendable {
         noteTitle: String, courseName: String, noteContext: String, sectionHeadings: [String]
     ) async -> [GeneratedFigure]
 
+    /// Economics graphs for a lesson's sections (`OverviewChart`): numbers
+    /// copied from the note, everything drawn computed from them. `[]` for a
+    /// generator that can't, and for any note with nothing to graph.
+    func generateCharts(
+        noteTitle: String, courseName: String, noteContext: String, sectionHeadings: [String]
+    ) async -> [GeneratedChart]
+
     /// One part of a practice study guide, written from one deck's notes:
     /// skills to master, practice problems with worked steps and answers,
     /// sample test questions, key terms and common traps. `GeneratedGuidePart.
@@ -330,6 +348,12 @@ public enum AdditionalNoteResult: Sendable {
 }
 
 public extension CardGenerator {
+    func generateCharts(
+        noteTitle: String, courseName: String, noteContext: String, sectionHeadings: [String]
+    ) async -> [GeneratedChart] {
+        []
+    }
+
     func generateAdditionalResult(
         existing: [CandidatePair], noteContext: String, maxCount: Int, topic: String?
     ) async -> AdditionalNoteResult {

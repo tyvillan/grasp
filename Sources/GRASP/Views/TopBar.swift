@@ -5,12 +5,14 @@ import SwiftUI
 /// is also the Home button. On the right, the window's few global actions.
 /// The traffic lights sit in its top-left corner (the window's title bar is
 /// hidden), and dragging its empty space moves the window.
-struct TopBar<Trailing: View>: View {
+struct TopBar<Leading: View, Trailing: View>: View {
     static var height: CGFloat { 60 }
 
     let sidebarWidth: CGFloat
     let showsSidebar: Bool
     let onHome: () -> Void
+    /// The sidebar toggles: on the left, beside the panes they open.
+    @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
     @State private var wordmarkActive = false
@@ -31,6 +33,9 @@ struct TopBar<Trailing: View>: View {
                 Rectangle().fill(GRASPColor.hairline).frame(width: 1)
             }
 
+            HStack(spacing: 6) { leading() }
+                .padding(.leading, 10)
+
             // The acronym slides out here, into the bar's empty space, and
             // never over the sidebar or a control.
             // An overlay on an empty spacer, so the words' own width never
@@ -38,7 +43,7 @@ struct TopBar<Trailing: View>: View {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .leading) {
-                    AcronymReveal(isShown: wordmarkActive).padding(.leading, 28)
+                    AcronymReveal(isShown: wordmarkActive).padding(.leading, 18)
                 }
                 .clipped()
 

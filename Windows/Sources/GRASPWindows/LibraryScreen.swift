@@ -229,7 +229,7 @@ struct LibraryScreen: View {
     /// The sidebar's groups in its order, then every past term.
     private var courseGroups: [(title: String, courses: [Course])] {
         let groups = library.sidebarGroups
-        return (groups.current + groups.past).filter { !$0.courses.isEmpty }
+        return (groups.current + groups.past).map { (title: $0.title, courses: $0.courses) }
     }
 
     private func coursesCard(groups: [(title: String, courses: [Course])], width: Double) -> some View {

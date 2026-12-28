@@ -307,6 +307,10 @@ struct GRASPCheckboxStyle: ToggleStyle {
             .animation(Motion.snappy, value: configuration.isOn)
         }
         .buttonStyle(.plain)
+        // VoiceOver hears a real checkbox: its label, on or off, and toggles it.
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+        }
     }
 }
 
@@ -329,7 +333,10 @@ struct GRASPSwitchStyle: ToggleStyle {
                 }
                 .animation(Motion.choose(Motion.snappy, reduceMotion: reduceMotion), value: configuration.isOn)
                 .onTapGesture { configuration.isOn.toggle() }
-                .accessibilityAddTraits(.isButton)
+        }
+        // One element for VoiceOver: the label, read as a switch with its state.
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
         }
     }
 }
@@ -382,6 +389,8 @@ struct GRASPSegmented<Value: Hashable>: View {
         .background(GRASPColor.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(GRASPColor.hairline, lineWidth: 1))
         .fixedSize(horizontal: !fillsWidth, vertical: true)
+        // One line of pills: it stops growing at XXXL rather than cut words.
+        .graspTypeCap()
     }
 }
 

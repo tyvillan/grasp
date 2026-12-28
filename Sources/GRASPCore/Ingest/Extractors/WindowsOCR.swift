@@ -51,14 +51,24 @@ enum WindowsOCR {
     }
 
     /// The script, written once per version to the temp folder.
+    ///
+    /// Written under a name of its own and then moved into place, so an OCR
+    /// call running at the same time never finds half a script and hands it
+    /// to PowerShell. v2: a half-written v1 from before this could still be
+    /// lying in the temp folder, and is left there unused.
     private static func scriptURL() -> URL? {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("grasp-ocr-v1.ps1")
-        if !FileManager.default.fileExists(atPath: url.path) {
-            do {
-                try Data(script.utf8).write(to: url)
-            } catch {
-                return nil
-            }
+        let fileManager = FileManager.default
+        let url = fileManager.temporaryDirectory.appendingPathComponent("grasp-ocr-v2.ps1")
+        if fileManager.fileExists(atPath: url.path) { return url }
+        let staging = fileManager.temporaryDirectory
+            .appendingPathComponent("grasp-ocr-v2-\(UUID().uuidString).ps1")
+        do {
+            try Data(script.utf8).write(to: staging)
+            try fileManager.moveItem(at: staging, to: url)
+        } catch {
+            try? fileManager.removeItem(at: staging)
+            // Another call moved its copy in first. That copy is whole.
+            guard fileManager.fileExists(atPath: url.path) else { return nil }
         }
         return url
     }

@@ -17,12 +17,12 @@ All colours are `GRASPColor` tokens in `Theme.swift`, dynamic for dark and light
 | `hairline` / `hairlineStrong` | `2C2E2A` / `3B3E38` | `E2DDC4` / `CFC9AC` | every border |
 | `textPrimary` (cream) | `FFFCE1` | `14160F` | titles, body |
 | `textSecondary` | `B9B7A5` | `4A4A3E` | supporting text |
-| `textTertiary` (muted) | `8C8C7E` | `6A695B` | meta, status words; never lighter (4.5:1 floor) |
+| `textTertiary` (muted) | `919183` | `666558` | meta, status words; never lighter (4.5:1 floor) |
 | `brand` | `FFD43B` | same | yellow as a fill |
 | `ink` | `0E100F` | same | text on `brand` |
 | `accent` | `FFD43B` | `7A5900` | yellow as text or icon (gold on cream) |
 | `success` | `5FC9B5` | `14705E` | understood, correct, approve |
-| `rejected` | `E08A83` | `B2453F` | coral: wrong, suspended, delete |
+| `rejected` | `E08A83` | `AB423D` | coral: wrong, suspended, delete |
 
 Soft variants (`accentSoft`, `successSoft`, `rejectedSoft`) are tints behind chips only.
 
@@ -50,6 +50,69 @@ display 36, lesson title 32, numeral 30, prose H2 22, title 18, body 14,
 row title 14 medium, meta 12.5, eyebrow 12 semibold uppercase (+0.96 tracking),
 study prompt 26, prose 16, lede 19. Display sizes track about −0.02 em; digits are
 tabular wherever a number changes. Code is system monospaced.
+
+## Accessibility
+**Dynamic Type.** Every GRASP font scales on the iPhone. `graspDisplay` and
+`graspUI` use `.custom(name, size:, relativeTo:)`, and each `GRASPType` names the
+text style it grows with (`GRASPType.textStyle`: display, lesson title and numeral
+like `.largeTitle`, study prompt `.title`, prose H2 `.title2`, title and lede
+`.title3`, small numeral `.headline`, body, row title, prose, study answer and code
+`.body`, meta and eyebrow `.caption`). A raw size picks the nearest style
+(`Font.TextStyle.grasp(forSize:)`). At the default setting ("Large") every size is
+exactly the one in the Type section, so nothing moves there; the Mac has no
+Dynamic Type. Code (`.mono`, `.formula`) scales through a `ScaledMetric` inside
+`graspType`. Hero numerals of 60 pt and up (the countdowns) stay fixed, since they
+are already larger than any text size. Never write `.custom(name, fixedSize:)` in a
+view; a test fails if you do.
+
+**Caps.** Things with a fixed height or one line of pills stop growing at XXXL with
+`.graspTypeCap()` (`DynamicTypeSize.graspCap`): the iPhone tab bar, the widgets,
+`PreviewChip`, `GRASPSegmented`, filter pills, the streak pill and the iPhone deck's
+Study, Learn and Test pills. Bar items also get
+`.accessibilityShowsLargeContentViewer()`, so a long press shows the label large.
+Add a cap only where the layout truly cannot grow, and say why in a comment.
+Use `@ScaledMetric` for a padding or icon size that sits beside text and must keep
+pace with it.
+
+**VoiceOver.** Every control that acts has a spoken name: an icon-only button gets
+`.accessibilityLabel` (its `.help` text is a tooltip, not a label). Anything that acts
+on a tap is a `Button`; where a gesture has to stay (a draggable row, a card), it gets
+`.isButton` and an `.accessibilityAction` that does the same thing. Selected things
+carry `.isSelected`; progress bars read a percentage with `.updatesFrequently`; a
+disclosure says Expanded or Collapsed. The sparkle is `AIGlyph.image`, which reads
+"AI"; never draw `Image(systemName: AIGlyph.symbol)` (a test checks). Keyboard hints
+("Space", "1") are hidden from VoiceOver. Study: the flashcard is one element;
+activating it shows the answer without the flip and reads it, and Needs Review and
+I Know This are actions on the card. Learn and Test options read "Choice B: Paris",
+selected while picked, then "Your answer, wrong" or "Correct answer"
+(`ChoiceSpeech`). An option repeated in a question is shown once
+(`ChoiceSpeech.distinct`). A pick is graded by its text, so choosing the answer's
+text is never marked wrong. Highlighting and speech go by position: the picked
+option is a position, and the one highlighted as right is the first whose text is
+the answer, so no two options both read as picked or right.
+
+**Labels that must stay on one line** at large sizes (session headers, counters,
+pills) use `ViewThatFits` with a shorter form ("1 of 7", "Continue") rather than
+truncating or breaking a word, and keep the full wording as the VoiceOver label.
+
+**Contrast.** Text colors (`textPrimary`, `textSecondary`, `textTertiary`,
+`accent`, `success`, `rejected`) clear 4.5:1 on every surface and on every soft
+tint, in both modes; `accentMuted` is a fill only and clears 3:1 on every surface.
+`ContrastTests` reads the hex values from Theme.swift and checks every pair, so
+retune a color there and the test tells you if it slipped.
+
+**Manual checks before a release** (iPhone with VoiceOver on, then at Larger Text
+XXL and AX3; Mac with VoiceOver). The step-by-step version, about 35 minutes, is
+`docs/accessibility-manual-check.md`:
+- Home: the next exam card reads as one item and opens; the streak reads "N day streak".
+- Deck: every toolbar icon has a name; filter pills say selected; card rows read their meter.
+- Study: reveal with a double tap, hear the answer, rate with the actions rotor; the
+  finish screen reads the final tallies.
+- Learn and Test: options read their letter and state; the progress bar reads a percent;
+  the close button says what it does.
+- Calendar: previous and next say week or month; the add button says "Add an event on this day".
+- At AX3: nothing is cut off mid word except capped items, which stop at XXXL; the tab
+  bar keeps its height and long press shows the label.
 
 ## Shape and depth
 Pill buttons (`Capsule`); cards 14 pt radius (`GRASPRadius.card`), rows and wells
@@ -272,7 +335,25 @@ A view that uses the tokens needs no check of its own.
   navigates and highlights: it never imports, generates or writes, and the one thing it
   saves is its own "seen" flag in the profile's preferences. Mac keys: Return or Right
   arrow is Next, Left arrow is Back, Escape is Skip. VoiceOver focuses the card and reads
-  the step; the lit control keeps its own label.
+  the step, plus the sample offer and any load failure on the welcome step
+  (`CoachCard.spokenLabel`); the lit control keeps its own label.
+
+- **Sample notes** (`SampleNotes.swift`, shared). On an empty library, Home (Mac),
+  Today and Courses (iPhone) offer "Try sample notes": a `graspCard` with one filled
+  yellow button. It loads one lecture, "How Memory Works", whose six cards are ready to
+  study with no AI, then opens its deck and starts the tour at the deck tabs, so every
+  deck step points at a real control. The course is an ordinary course in a folder of
+  its own (`GRASP Sample Notes/<profile>/`), so it syncs like any other and can never
+  match a vault course. It wears a `Sample` tag (accent text on `accentSoft`) in the
+  sidebar (beside the name when both fit, under it when not) and course list, and its course page has a bar with "Remove sample", which
+  removes it in one tap and offers Undo. Its text follows the copy rules: no dashes.
+  Every Undo bar is announced ("‹message›. Undo available.") and stays up 20 seconds
+  instead of 8 while VoiceOver runs (`UndoNotice`).
+  A signed in profile that hasn't finished its first sync never shows the card
+  (`SampleNotes.offersSample`): its real courses are still on the way.
+  On first launch the tour opens over that card, so its Welcome step makes the same
+  offer: "Try sample notes" is the yellow primary, "Tour only" and Skip are quiet. The
+  sample loads and the tour carries on from its deck tabs.
 
 - **Send feedback** (`Sources/GRASP/Shared/Feedback/`, Mac and iPhone). A `GRASPSheet`
   opened from the footer of the sidebar, just above the profile button (Mac), the top right of Settings (iPhone), Help > Send feedback (Mac) and the soft asks. Top to bottom: what

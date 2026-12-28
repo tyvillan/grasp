@@ -4,6 +4,20 @@ Design rules (colour tokens, yellow budget, type, motion, patterns): see `DESIGN
 
 You're the Claude Code session on Tyler's Windows PC, and you now own the Windows app. You can build, fix, commit and push it here without relaying through the Mac. The Mac session covers what can only be checked on a Mac: the Mac and iPhone apps.
 
+## Branches (as of 2026-12-27)
+
+| Branch | State |
+|---|---|
+| `main` (65a41ba) | The one main line, with CI (`.github/workflows/ci.yml`: Mac tests, Mac build, iPhone simulator build, Windows core tests). CI does **not** build the Windows app: a local `app-build` is the only check of that |
+| `windows-app` (65a5b45) | The Windows line, up to the bug and speed review. Does not have `main`'s newer work |
+| `windows-end-semester` | `windows-app` + `main` + End semester. Waiting for Tyler to say merge |
+| `crlf-import-fix` (f71eb43) | Changes GRASPCore, so the Mac session reviews it first. Not merged anywhere. See "Notes with Windows line endings" at the end |
+| `windows-design-refresh`, `windows-design-phase1` | October design work, on this PC only and unmerged, with the `~/grasp-design` worktree and `~/swift-cross-ui-fork`. Leave all of it alone |
+
+Older notes below that say `study-guides` mean `main`, and the finished branches they name are merged.
+
+**Database:** `main` brings migration `v21_deck_material`, so the first launch of a build from `windows-end-semester` updates the library it opens. Back up `%LOCALAPPDATA%\GRASP` before installing it.
+
 ## The goal
 
 GRASP turns a student's lecture notes (an Obsidian vault) into flashcard decks. It schedules reviews with FSRS, generates visual overviews of each lecture, and syncs across devices through Supabase. The Mac and iPhone apps are complete. **Tyler chose full parity: the Windows app should do everything the Mac app does.** Build it screen by screen on top of the shared core.
@@ -12,7 +26,7 @@ GRASP turns a student's lecture notes (an Obsidian vault) into flashcard decks. 
 
 | Path | What it is | Builds on Windows? |
 |---|---|---|
-| `Sources/GRASPCore/` | Shared logic: database (GRDB/SQLite), import, FSRS scheduling, study actions, overviews, sync, Supabase REST client | Yes (477+ tests pass here) |
+| `Sources/GRASPCore/` | Shared logic: database (GRDB/SQLite), import, FSRS scheduling, study actions, overviews, sync, Supabase REST client | Yes (1129 tests pass here) |
 | `Sources/GRASP/` | The Mac app (SwiftUI). **Reference only.** Port its behaviour, don't edit it | No |
 | `GRASPiOS/` | The iPhone app (Xcode project). Don't touch | No |
 | `Sources/grasp-check/` | Command-line smoke test of the core | Yes |
@@ -42,7 +56,7 @@ scripts\windows\grasp.cmd uia-probe   # diagnostic: which controls crash UI Auto
 
 ## Ground rules
 
-1. **Branch `windows-app`.** Commit and push there. Don't merge into `main`; the Mac session merges once the Mac and iPhone are checked.
+1. **One branch per task, then report.** `main` is the only main line (the Mac and iPhone apps are built from it) and `windows-app` is the Windows line. Start a Windows task from `windows-app`, merge `main` in first when it has moved, and push the task branch. Never merge into `windows-app` or `main`, and never run `install.ps1`, until Tyler says so. See "Branches" below for where things stand.
 2. **Before every push:** `grasp.cmd test` passes (vault tests skipping is expected) and `grasp.cmd app-build` builds with no errors or warnings from GRASP code.
 3. **Edit freely** in `Windows/`, `scripts/windows/`, `WINDOWS.md`, and tests.
 4. **`Sources/GRASPCore/` is shared with the Mac and iPhone, which you can't build here.**
@@ -133,6 +147,7 @@ scripts\windows\grasp.cmd uia-probe   # diagnostic: which controls crash UI Auto
 | `CardList.swift`, `SearchScreen.swift` | The Cards tab: understanding meter (`UnderstandingPanel`, `UnderstandingBar`, weakest notes, Practice weakest), All / Drafts / Due / Understood pills, drafts strip, rows with pips (`PipMeter`, drawn as glyph runs) and the Mac's muted status word; the card editor. Search over cards and notes, and the note reader |
 | `OverviewReader.swift`, `LessonFigureViews.swift` | The Overview tab: lessons, callouts, figures |
 | `Theme.swift`, `Components.swift`, `WindowChrome.swift` | The Mac's tokens (`GRASPColor`, `GRASPFont`, `GRASPRadius`, `GRASPSpace`), `SectionLabel` with its yellow square; `GRASPButton` (one yellow primary, outlined pills), `SegmentedChoice`, `edged`, `card(padding:width:height:)` (in HomeView.swift), strips and rules; the dark title bar |
+| `Terms.swift` | Which term is current, past or ended (the Mac's `CourseColors.swift` rules), `Library.sidebarGroups` / `courseSections`, `endTerm` / `reopenTerm`, and the End semester sheet |
 | `Library.swift` | `@Observable` model: opens the profile's DB, semesters/courses/decks with the Mac's ordering, import (folder / sample), study actions via `Study`, row-reduction lookup. Counterpart of the Mac's `AppStore` |
 | `ConsoleOutput.swift`, `WindowIcon.swift` | Windows plumbing: log file and CRT handler for GUI launches; puts the embedded icon on the window |
 | `Resources/GRASP.ico`, `GRASP.rc` | The app icon (from the iPhone AppIcon, via `scripts\windows\make-icon.ps1`), embedded by `grasp.ps1` |
@@ -323,7 +338,7 @@ Follow-up (2026-10-07): the code-question bank became **practice problems**. `te
 - Study-guide tests: `GuideExamples` (core) turns the guide's worked examples into questions (code answers -> fill-in-the-blank with one key piece blanked, "what is the output" -> predict-the-output, word answers -> written), plus the saved practice bank for the covered decks; no flashcards. `AppStore.startGuideTest`; attempts carry `scopeKey` "guide:<examEventId or guideId>" so unfinished guide tests resume separately. Table `guideQuestion` (v17) is unused.
 
 ## Design pass "Black & Yellow" (Mac + iPhone, 2026-10-11)
-Windows was out of scope; when its UI is restyled, match these. Tokens live in `Sources/GRASP/Shared/Theme.swift`: dark canvas `#0E100F`, panel `#171917`, raised `#1F221F`, hairline `#2C2E2A`, cream text `#FFFCE1`, muted `#8C8C7E`, brand yellow `#FFD43B` with ink `#0E100F` on it (light mode: cream page `#F7F4E3`, ink text, gold `#7A5900` for yellow text). Fonts (SIL OFL, files in `Sources/GRASP/Shared/Fonts`): Bricolage Grotesque 600/800 for display, Instrument Sans for UI. One filled yellow button per screen, every other button an outlined pill; section labels are a 6px yellow square plus small tracked capitals. Course colors (`CoursePalette`: blue `#4CC9F0`, mint `#4FE0B6`, lilac `#9D95FF`, pink `#FF8FD0`, coral `#FF7A59`, lime `#B6F36A`) are assigned per current term into `course.colorHex` (existing synced column, no schema change) and appear only on sidebar dots and calendar events, never Home. Home's "Today's plan" is `AppStore.todayPlan` (app layer, `Sources/GRASP/Shared/TodayPlan.swift`), composed from `ExamPlan.steps` per upcoming exam plus the deck in progress -- no new core API.
+Windows was out of scope; when its UI is restyled, match these. Tokens live in `Sources/GRASP/Shared/Theme.swift`: dark canvas `#0E100F`, panel `#171917`, raised `#1F221F`, hairline `#2C2E2A`, cream text `#FFFCE1`, muted `#919183`, brand yellow `#FFD43B` with ink `#0E100F` on it (light mode: cream page `#F7F4E3`, ink text, gold `#7A5900` for yellow text). Fonts (SIL OFL, files in `Sources/GRASP/Shared/Fonts`): Bricolage Grotesque 600/800 for display, Instrument Sans for UI. One filled yellow button per screen, every other button an outlined pill; section labels are a 6px yellow square plus small tracked capitals. Course colors (`CoursePalette`: blue `#4CC9F0`, mint `#4FE0B6`, lilac `#9D95FF`, pink `#FF8FD0`, coral `#FF7A59`, lime `#B6F36A`) are assigned per current term into `course.colorHex` (existing synced column, no schema change) and appear only on sidebar dots and calendar events, never Home. Home's "Today's plan" is `AppStore.todayPlan` (app layer, `Sources/GRASP/Shared/TodayPlan.swift`), composed from `ExamPlan.steps` per upcoming exam plus the deck in progress -- no new core API.
 
 ## Popups and Library in the GRASP theme (Mac + iPhone, 2026-10-12)
 Every popup now uses one frame, `GRASPSheet` (`Sources/GRASP/Shared/Popups.swift`): yellow-dot eyebrow, display-face title, optional icon tile (accent / coral for destructive / green), body on the canvas, a footer bar one surface step up with buttons on the right (one yellow button; destructive confirm is a coral pill), round × that also answers Escape. Inside popups: fields on the raised surface with a hairline that turns yellow on focus; checkboxes are rounded squares that fill yellow with an ink check; pick-one-of-few is a pill track with a sliding yellow pill (`GRASPSegmented`); radio rows have a yellow ring. No system alerts or confirmation dialogs remain -- each became a `ConfirmationSheet` / `ResultSheet` (Settings' Gemini notice, sign-out, combine-libraries, "Leave this test?", duplicate-delete confirm; on iPhone the same plus calendar import, AI message, new profile). The Mac's pill menus (Add / Edit / ⋯), the profile button, row "⋯" in Files and every dropdown in a sheet open GRASP's own menu panel (raised surface, rows that light with a yellow edge, coral destructive items, yellow AI sparkle, shortcuts shown, arrow keys + Return, section captions, scrolls past 440pt, opens upward or right-aligned when there's no room). Right-click context menus and SwiftUI `Menu`s are still the system's. The Library page was redesigned from a grouped Form into Home-style cards: header with course/card counts, a vault card with the page's one yellow button (Import vault), two "hidden" tiles (archived courses / excluded folders, big counts, open their lists), and a "Check the whole library" card (duplicates, off-topic AI check). Windows: match these shapes in WinUI with the same tokens; nothing in GRASPCore changed.
@@ -529,7 +544,7 @@ From Tyler's 27-shot review against the Mac references. All checked on a copy of
 
 - **Dates in the Mac's order:** Home's date line and every `CalendarFormat` date (Calendar, Home's exam cards and hero line, Study guides rows, the course dates sheet) and the exam page dates use `CalendarFormat.locale` (`en_US`), so they read "Tuesday, November 17", "Sat, Nov 28", "THU, DEC 3" as on the Mac. These strings are built on the Windows side (templates follow the locale's order, and this PC's English (UK) put the day first). Time ranges ("12:30 PM – 1:50 PM") and countdowns come from core and were already in this form.
 - **Home's lower row:** the exam tiles and Everything else share the column evenly, one, two or three across, dropping to fewer per row only under 260 pt a tile; the summary line wraps to two lines. The row is wrapped in `ForEach([Int(width)], id: \.self)`: without it the tiles kept the GeometryReader's first-pass width (920 pt from its 1000 pt guess) at every window size.
-- **Sidebar scroll cue:** when the course list is taller than its room, a 28 pt fade of the sidebar's own surface (`GRASPColor.sidebarFade`, `surface` with alpha) sits over its foot, so the last row shows half faded. SwiftCrossUI can't report a scroll view's content height, so `Sidebar.listHeight` estimates it from the rows and errs tall (a course name over 22 characters counts as two lines); the room is the scroll area's own `GeometryReader`. Shown at 1200 x 700, not at 1440 x 900 or maximised with Tyler's library. The fade takes clicks for its 28 pt (scrolling and the rows above work as before).
+- **Sidebar scroll cue** (the row heights were corrected 2026-12-27, see "End semester"): when the course list is taller than its room, a 28 pt fade of the sidebar's own surface (`GRASPColor.sidebarFade`, `surface` with alpha) sits over its foot, so the last row shows half faded. SwiftCrossUI can't report a scroll view's content height, so `Sidebar.listHeight` estimates it from the rows and errs tall (a course name over 22 characters counts as two lines); the room is the scroll area's own `GeometryReader`. Shown at 1200 x 700, not at 1440 x 900 or maximised with Tyler's library. The fade takes clicks for its 28 pt (scrolling and the rows above work as before).
 
 ## Bug and speed review (Windows, 2026-12-27, branch `fixes-and-speed`)
 
@@ -544,3 +559,18 @@ Found by reading the app against the Mac's code, then checked on a copy of the l
 - **Crash log:** errors never reached `GRASPWindows.log` on a shortcut start: `freopen_s` opens a file unshared, so opening it again for stderr failed with error 13. Both streams now share one open file (`_dup2`). The last launch's log is kept as `GRASPWindows.previous.log`. A launch from a script leaves the log empty on purpose: SwiftCrossUI's Console.swift points the output at the script's console. The shortcut order of calls was checked in a small separate program, not in the app.
 - **Search:** the box keeps its own text and searches 0.2 s after typing pauses; 12 cards and 12 notes show first, then "Show all N". Last letter to settled results (debug, copy of the library): 1715 to 1953 ms before, 411 to 478 ms after. A settle timer needs a quiet time longer than the longest freeze: with 500 ms the old build read 0.
 - **Still open:** leaving a Test part way keeps no way back to it (the Mac offers Save and exit / Discard, core `Study.unfinishedTest`, `resumeTest`, `discardTest`).
+
+## End semester (Windows, 2026-12-27, branch `windows-end-semester`)
+
+The branch is `windows-app` (65a5b45) with `main` (65a41ba) merged in: no conflicts, no build breaks, no core change. The four colours `main` retuned for contrast came with it (`Theme.swift`).
+- **Ported from the Mac (a5bee0b):** "End semester" beside the current term, its confirmation in the Mac's words, and "Make current" beside the newest ended term in Past terms while there is no current term. Ending sets `semester.endsOn` to now and Make current clears it, through `Library.change`, so it syncs with the term. Courses, cards and schedules aren't touched. The Mac's Undo bar isn't on Windows; Make current is the way back.
+- **Term rules** (`Terms.swift`): terms sort by the year and season in their slug, not `sortKey` (typed terms tie with "Other" there). The current term is the one whose dates hold today, else the newest with courses; once that one has ended there is none, and an older term never steps up. The unnamed semester's courses show once, under "No timeline".
+- **Other lists of courses:** the calendar's colours and the event editor (`courseSections`) keep ended terms, newest first. The Library page lists the sidebar's groups, then every past term. Add a study guide still offers the term that just ended while there is no current one.
+- **Sidebar height:** `listHeight` uses the rows' drawn heights (36 a row, 54 wrapped, 39 a label, 51 Past terms; the old figures ran about 40 pt tall), counts wrapped names in past terms, and knows when Past terms is open because a course inside it is selected. The new controls sit on their label's line and add nothing.
+- **Checked** on a made-up library (Spring 2026, Fall 2026, a typed Spring 2027 and Fall 2027, Other, an unnamed semester) through every case in `EndTermTests.swift` except Undo, at 1200 x 700 and 1440 x 900, with the database read after each step. With sync's queue switched on by hand, the ended term was queued (`syncOutbox`). **Not checked:** a real sync to the Mac.
+- **Also checked on this build:** going back and answering a flashcard again saves one review, not two; Ctrl+S does nothing; holding S suspends one card.
+- **Making a test library:** open the app once on an empty `GRASP_SUPPORT_DIR`, close it, then add rows to `Profiles\<id>\lectern.sqlite` with Python's `sqlite3`. A black screenshot means the display is asleep; a small `mouse_event` move wakes it.
+
+## Notes with Windows line endings make no cards (2026-12-27, not fixed here)
+
+A note saved with CRLF line endings imports, but makes no cards. The parser splits on `\n` and trims spaces only, so each line keeps its `\r` and no definition rule matches. Reproduced in a temporary core test (since removed): one note of three `- **Term** - definition` lines gave 3 cards with LF and 0 with CRLF, through `VaultScanner.importPaths`. A note needs 30 words to make cards at all, so test with one longer than that. The fix is on `crlf-import-fix` (f71eb43), waiting for the Mac session.

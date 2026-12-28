@@ -535,11 +535,13 @@ final class AppStore {
     /// only ever means the model found nothing to add.
     func generateCards(
         fromCourse courseId: String, intoDeck deckId: String,
-        maxPerNote: Int = CardAI.defaultMaxGeneratedPerNote, topic: String? = nil
+        maxPerNote: Int = CardAI.defaultMaxGeneratedPerNote, topic: String? = nil,
+        onlyMaterialIds: Set<String>? = nil
     ) async throws -> CardAI.CourseGenerationOutcome {
         defer { reload() }
         return try await CardAI.generateCards(
             fromCourse: courseId, intoDeck: deckId, maxPerNote: maxPerNote, topic: topic,
+            onlyMaterialIds: onlyMaterialIds,
             using: await CardGenerators.select(), database: database
         )
     }
@@ -698,7 +700,7 @@ final class AppStore {
     /// though it still showed on the dashboard, which made it invisible in
     /// the sidebar entirely; this keeps the two views in agreement.
     var unfiledCourses: [Course] {
-        coursesBySemester[nil] ?? []
+        semesters.filter(Self.isUnnamed).reduce(coursesBySemester[nil] ?? []) { $0 + courses(inSemester: $1.id) }
     }
 
     /// A deck's Home figures -- the core's `Dashboard.DeckSummary`.
@@ -734,10 +736,10 @@ final class AppStore {
     /// SEP 2" when its notes span several class days), for `DeckListView`'s
     /// sidebar rows -- just the date, not the full "LECTURE 2 · AUG 27"
     /// kicker the Overview tab and source-note viewers show, since the
-    /// deck's own name already says which lecture it is. The range is the
-    /// earliest-to-latest date across every note linked to the deck when
-    /// that's extractable; else `deck.manualLessonDate`/`manualLessonDateEnd`,
-    /// if the student set one; else none at all.
+    /// deck's own name already says which lecture it is. A date or range the
+    /// student set (`deck.manualLessonDate`/`manualLessonDateEnd`) wins; else
+    /// the earliest-to-latest date across every note linked to the deck, when
+    /// that's extractable; else none at all.
     func deckKickers(for decks: [Deck]) -> [String: String] {
         let extracted = (try? database.queue.read { db -> [String: (start: Date, end: Date)] in
             var result: [String: (start: Date, end: Date)] = [:]
@@ -753,10 +755,10 @@ final class AppStore {
         }) ?? [:]
         var result: [String: String] = [:]
         for deck in decks {
-            if let range = extracted[deck.id] {
-                result[deck.id] = Self.formatLessonDate(start: range.start, end: range.end)
-            } else if let start = deck.manualLessonDate {
+            if let start = deck.manualLessonDate {
                 result[deck.id] = Self.formatLessonDate(start: start, end: deck.manualLessonDateEnd)
+            } else if let range = extracted[deck.id] {
+                result[deck.id] = Self.formatLessonDate(start: range.start, end: range.end)
             }
         }
         return result
@@ -783,11 +785,9 @@ final class AppStore {
     }
 
     /// Sets or clears the lecture date (or range) the student assigned by
-    /// hand, for a deck whose notes carry no extractable date. Never
-    /// touches a date that *was* extracted -- `deckKickers` always prefers
-    /// that one, so a manual date only ever fills in where extraction
-    /// found nothing. `end` nil (or equal to `start`) means a single date,
-    /// not a range.
+    /// hand. It wins over a date read from the deck's notes, and clearing it
+    /// brings the notes' date back. `end` nil (or equal to `start`) means a
+    /// single date, not a range.
     func setDeckManualLessonDate(_ deckId: String, start: Date?, end: Date? = nil) throws {
         try database.queue.write { db in
             guard var deck = try Deck.fetchOne(db, key: deckId) else { return }
@@ -867,6 +867,9 @@ final class AppStore {
         guard !cardIds.isEmpty else { return }
         try database.queue.write { db in try CardActions.delete(cardIds, db: db) }
         reload()
+        postUndo(cardIds.count == 1 ? "Card deleted" : "\(cardIds.count) cards deleted") { [weak self] in
+            self?.restoreCards(cardIds)
+        }
     }
 
     /// One "keep this card, fold these into it" instruction from the
@@ -1111,6 +1114,9 @@ final class AppStore {
     /// while the fresh view offered to start a second run over the same
     /// cards.
     private(set) var aiJobs: [String: AIJob] = [:]
+
+    /// The notice offering to undo the last delete. (Stored here: an extension can't hold it.)
+    var undoNotice: UndoNotice?
 
     /// What the last "New Study Guide" run did, for the Study Guide page.
     /// (Stored here: an extension can't hold it.)
@@ -1710,6 +1716,10 @@ final class AppStore {
 
     /// Consecutive days studied, counting back from today; studying
     /// yesterday but not yet today keeps it alive (see `StudyProgress`).
+    func studyWeek(now: Date = Date()) -> StudyProgress.Week? {
+        try? database.queue.read { db in try StudyProgress.week(now: now, db: db) }
+    }
+
     func studyStreak(now: Date = Date()) -> StudyStreak {
         (try? database.queue.read { db in try StudyProgress.streak(now: now, db: db) })
             ?? StudyStreak(days: 0, studiedToday: false, reviewsToday: 0)
@@ -1805,7 +1815,7 @@ final class AppStore {
     /// sheet that has to ask "which course?" without the sidebar visible.
     func coursePickerGroups() -> [(title: String, courses: [Course])] {
         var groups: [(title: String, courses: [Course])] = []
-        for semester in semesters.reversed() {
+        for semester in semestersNewestFirst {
             let courses = coursesBySemester[semester.id] ?? []
             if !courses.isEmpty { groups.append((semester.name, courses)) }
         }
@@ -1840,10 +1850,18 @@ final class AppStore {
     /// soft-deleted when that's nil (never hard-deleted, which would take
     /// their study history with them).
     func deleteDeck(_ deckId: String, migrateCardsTo targetDeckId: String?) throws {
+        let name = (try? deck(deckId))?.name ?? "Deck"
+        let members = targetDeckId == nil ? [] : cardIds(inDeck: deckId)
         try database.queue.write { db in
             try LibraryActions.deleteDeck(deckId, migrateCardsTo: targetDeckId, db: db)
         }
         reload()
+        postUndo("Deck \u{201C}\(name)\u{201D} deleted") { [weak self] in
+            guard let self else { return }
+            self.restoreDeck(deckId)
+            // A deck deleted by moving its cards elsewhere gets them back.
+            if !members.isEmpty { try? self.bulkMoveCards(members, toDeck: deckId) }
+        }
     }
 
     /// Moves a card to the end of another deck. A card belongs to one deck
@@ -1898,14 +1916,14 @@ final class AppStore {
     /// find) actually usable, and lets any course pick up a one-off file
     /// that never lived in Obsidian.
     @discardableResult
-    func importFiles(_ urls: [URL], intoCourse courseId: String) async -> ImportSummary {
+    func importFiles(_ urls: [URL], intoCourse courseId: String, intoDeck deckId: String? = nil) async -> ImportSummary {
         guard !isImporting else { return ImportSummary() }
         isImporting = true
         importError = nil
         defer { isImporting = false }
         let summary: ImportSummary
         do {
-            summary = try await scanner.importPaths(urls, intoCourse: courseId)
+            summary = try await scanner.importPaths(urls, intoCourse: courseId, intoDeck: deckId)
             lastImportSummary = summary
             if !summary.errors.isEmpty {
                 importError = summary.errors.first

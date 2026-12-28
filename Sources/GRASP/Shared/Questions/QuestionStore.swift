@@ -5,7 +5,9 @@ import GRASPCore
 /// like cards, and sync once active (a draft stays on its device).
 extension AppStore {
     func savedQuestions(inDecks deckIds: [String]) -> [TestQuestion] {
-        (try? database.queue.read { try QuestionBank.listing(inDecks: deckIds, db: $0) }) ?? []
+        ((try? database.queue.read { try QuestionBank.listing(inDecks: deckIds, db: $0) }) ?? [])
+            // Programs have their own page (`BuildProgramList`).
+            .filter { $0.kind != BuildProgram.kind }
     }
 
     func questionHistory(of ids: [String]) -> [String: QuestionHistory] {

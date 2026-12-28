@@ -295,6 +295,10 @@ struct StreakPill: View {
         .background(Capsule().fill(GRASPColor.surface))
         .overlay(Capsule().strokeBorder(GRASPColor.hairlineStrong, lineWidth: 1))
         .help(studiedToday ? "You've studied today" : "Study today to keep your streak")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(days) day streak")
+        .accessibilityHint(studiedToday ? "You've studied today" : "Study today to keep your streak")
+        .graspTypeCap()
         .animation(Motion.countUp, value: days)
     }
 }

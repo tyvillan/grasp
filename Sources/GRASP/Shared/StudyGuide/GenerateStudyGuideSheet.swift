@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import GRASPCore
 
 /// "New Study Guide": pick courses, pick decks within them, and GRASP
@@ -23,6 +24,12 @@ struct GenerateStudyGuideSheet: View {
     @State private var problemsPerDeck = 5
     @State private var examId = ""
     @State private var exams: [CalendarEvent] = []
+    /// Optional extra material the AI reads along with the decks' notes.
+    @State private var extraFile: URL?
+
+    /// Opened from an exam row: the course is already decided, so only its
+    /// decks are shown, for the student to tick.
+    private var isForExam: Bool { presetExamId != nil && courses.contains { $0.id == presetCourseId } }
 
     private var orderedSelectedCourseIds: [String] { courses.map(\.id).filter(selectedCourses.contains) }
     private var requestEstimate: Int { AIQuotaEstimate.studyGuideRequests(decks: selectedDecks.count) }
@@ -41,13 +48,16 @@ struct GenerateStudyGuideSheet: View {
     var body: some View {
         GRASPSheet(
             eyebrow: "Study guide", title: "New study guide",
-            message: "Pick the courses and decks to practice. GRASP writes practice problems with worked answers, "
-                + "sample test questions and key terms from each deck's notes.",
+            message: isForExam
+                ? "Pick the lectures to include. GRASP writes practice problems with worked answers, "
+                    + "sample test questions and key terms from each deck's notes."
+                : "Pick the courses and decks to practice. GRASP writes practice problems with worked answers, "
+                    + "sample test questions and key terms from each deck's notes.",
             icon: AIGlyph.symbol, width: 560, height: 660
         ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    coursesSection
+                    if !isForExam { coursesSection }
                     ForEach(courses.filter { selectedCourses.contains($0.id) }) { course in
                         decksSection(course)
                     }
@@ -65,12 +75,13 @@ struct GenerateStudyGuideSheet: View {
             Button {
                 store.generateStudyGuides(
                     courseIds: orderedSelectedCourseIds, deckIds: Array(selectedDecks),
-                    problemsPerDeck: problemsPerDeck, examEventId: examId.isEmpty ? nil : examId
+                    problemsPerDeck: problemsPerDeck, examEventId: examId.isEmpty ? nil : examId,
+                    extraSourceFile: extraFile
                 )
                 dismiss()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: AIGlyph.symbol).font(.graspUI(size: 11, weight: .semibold))
+                    AIGlyph.image.font(.graspUI(size: 11, weight: .semibold))
                     Text("Write guide")
                 }
             }
@@ -142,6 +153,21 @@ struct GenerateStudyGuideSheet: View {
                 Spacer()
                 GRASPSegmented(selection: $problemsPerDeck, options: [3, 5, 8].map { ($0, "\($0)") })
             }
+            #if os(macOS)
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Extra study material").graspType(.body)
+                    Text(extraFile?.lastPathComponent ?? "Optional. A file the AI reads along with the notes.")
+                        .graspType(.meta).foregroundStyle(GRASPColor.textTertiary).lineLimit(1)
+                }
+                Spacer()
+                if extraFile != nil {
+                    Button("Remove") { extraFile = nil }.buttonStyle(GRASPQuietButton())
+                }
+                Button(extraFile == nil ? "Choose file…" : "Change…") { chooseExtraFile() }
+                    .buttonStyle(GRASPQuietButton())
+            }
+            #endif
             if !exams.isEmpty {
                 HStack {
                     Text("Attach to an exam").graspType(.body)
@@ -166,6 +192,9 @@ struct GenerateStudyGuideSheet: View {
                     .foregroundStyle(GRASPColor.rejected)
             } else {
                 Text("Written by \(store.generatorStatus).")
+                if extraFile != nil, store.aiMode.usesCloud, store.hasCloudKey {
+                    Label("The extra file is sent to Google Gemini too.", systemImage: "cloud")
+                }
                 if store.aiMode.usesCloud, store.hasCloudKey {
                     Label("Your notes for these decks are sent to Google Gemini. Its free tier may use what you send "
                           + "to improve Google's products.", systemImage: "cloud")
@@ -182,8 +211,21 @@ struct GenerateStudyGuideSheet: View {
 
     // MARK: - State
 
+    #if os(macOS)
+    private func chooseExtraFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = ExtraSourceReader.allowedExtensions.compactMap { UTType(filenameExtension: $0) }
+        panel.message = "Choose a file for the AI to read along with the notes"
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK { extraFile = panel.url }
+    }
+    #endif
+
     private func load() {
-        let ordered = store.semesters.reversed().flatMap { store.courses(inSemester: $0.id) } + store.unfiledCourses
+        let ordered = store.semestersNewestFirst.flatMap { store.courses(inSemester: $0.id) } + store.unfiledCourses
         courses = ordered.filter { store.hasDecks(inCourse: $0.id) }
         for course in courses {
             let decks = (try? store.decks(inCourse: course.id)) ?? []
@@ -192,6 +234,8 @@ struct GenerateStudyGuideSheet: View {
         }
         if let presetCourseId, let preset = courses.first(where: { $0.id == presetCourseId }) {
             toggle(preset)
+            // From an exam row the student picks the lectures themselves.
+            if isForExam { selectedDecks = [] }
             if let presetExamId, exams.contains(where: { $0.id == presetExamId }) { examId = presetExamId }
         } else if courses.count == 1, let only = courses.first {
             toggle(only)

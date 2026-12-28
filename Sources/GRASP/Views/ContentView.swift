@@ -23,6 +23,9 @@ struct ContentView: View {
 
     @Environment(AppStore.self) private var store
     @State private var selectedCourseId: String? = ContentView.homeRoute
+    /// Scrolling past the end of one of the four places moves to the next (`PageFlow`).
+    @State private var pageFlow = PageFlowTracker()
+    @State private var flowDirection = 1
     @State private var selectedDeckId: String?
     @State private var showingAddCourse = false
     @State private var showingUploadPicker = false
@@ -80,6 +83,8 @@ struct ContentView: View {
         VStack(spacing: 0) {
             TopBar(sidebarWidth: Self.sidebarWidth, showsSidebar: showsSidebar,
                    onHome: { selectedCourseId = Self.homeRoute }) {
+                sidebarToggles
+            } trailing: {
                 topBarActions
             }
             HStack(spacing: 0) {
@@ -118,9 +123,22 @@ struct ContentView: View {
         // The first-run tutorial: it lights up the real controls above and
         // only navigates. `tutorialTarget` marks the controls it points at.
         .environment(store.tutorial)
-        .overlay { TutorialOverlay().environment(store.tutorial) }
+        .overlay {
+            TutorialOverlay(trySample: store.offersSampleNotes ? { try await store.loadSampleFromTour() } : nil)
+                .environment(store.tutorial)
+        }
+        .overlay(alignment: .bottom) { UndoBanner() }
+        .animation(Motion.snappy, value: store.undoNotice?.id)
         .onChange(of: store.tutorial.token) { _, _ in prepareTutorialScreen() }
-        .task { store.startTutorialIfFirstTime() }
+        .task {
+            store.startTutorialIfFirstTime()
+            #if DEBUG
+            if let ids = await SampleDebug.apply(to: store) {
+                selectedCourseId = ids.courseId
+                selectedDeckId = ids.deckId
+            }
+            #endif
+        }
         // Feedback: the Send feedback sheet, and the two soft asks.
         .feedbackSheet()
         .feedbackAskHost()
@@ -199,7 +217,51 @@ struct ContentView: View {
 
     private static let sidebarWidth: CGFloat = 248
 
+    /// The four places scroll into one another; a course keeps one identity
+    /// so switching inside it never fades.
+    private var currentPlace: String? {
+        let route = selectedCourseId ?? Self.homeRoute
+        return PageFlow.order.contains(route) ? route : nil
+    }
+
     private var detail: some View {
+        ZStack {
+            detailContent
+                .id(currentPlace ?? "course")
+                .transition(.pageFlow(direction: flowDirection))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .overlay(alignment: pageFlow.direction > 0 ? .bottom : .top) {
+            if pageFlow.progress > 0, let next = PageFlow.neighbor(of: currentPlace, pageFlow.direction) {
+                PageFlowHint(title: PageFlow.title(of: next), direction: pageFlow.direction, progress: pageFlow.progress)
+                    // Going up, it sits below where page headers end (the
+                    // Calendar's month and buttons), not on top of them.
+                    .padding(.top, pageFlow.direction < 0 ? 112 : 0)
+                    .padding(.bottom, pageFlow.direction > 0 ? 22 : 0)
+            }
+        }
+        .onAppear {
+            pageFlow.canGo = { direction in
+                guard let place = currentPlace else { return false }
+                // An exam opened from Study guides is its own page, not the hub.
+                if place == Self.studyGuideRoute, studyGuideTarget != nil { return false }
+                return PageFlow.neighbor(of: place, direction) != nil
+            }
+            pageFlow.pageMinX = { showsSidebar ? Self.sidebarWidth + 1 : 0 }
+            pageFlow.onFlip = { direction in
+                guard let next = PageFlow.neighbor(of: currentPlace, direction) else { return }
+                flowDirection = direction
+                withAnimation(Motion.isReduced ? Motion.fade : .smooth(duration: 0.55)) {
+                    selectedCourseId = next
+                }
+            }
+            pageFlow.start()
+        }
+        .onDisappear { pageFlow.stop() }
+    }
+
+    private var detailContent: some View {
         Group {
             if selectedCourseId == Self.homeRoute || selectedCourseId == nil {
                 HomeView(selectedCourseId: $selectedCourseId, selectedDeckId: $selectedDeckId)
@@ -244,7 +306,13 @@ struct ContentView: View {
                         DeckDetailView(
                             scope: deckId == DeckListView.allCardsId
                                 ? .course(courseId) : .deck(deckId),
-                            onAddFiles: { chooseAndImport(for: courseId) },
+                            // A deck's own "Add files" puts the cards in that
+                            // deck; All Cards adds to the course as before.
+                            onAddFiles: {
+                                chooseAndImport(
+                                    for: courseId,
+                                    intoDeck: deckId == DeckListView.allCardsId ? nil : deckId)
+                            },
                             onAddStudyGuide: { chooseAndImportGuide(for: courseId) },
                             onDeckDeleted: { selectedDeckId = DeckListView.allCardsId }
                         )
@@ -270,6 +338,18 @@ struct ContentView: View {
             }
         }
         .background(GRASPColor.canvas)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let courseId = activeCourseId, store.sampleCourse?.id == courseId {
+                SampleCourseBar(courseId: courseId) {
+                    selectedCourseId = Self.homeRoute
+                    selectedDeckId = nil
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(GRASPColor.surface)
+                .overlay(alignment: .bottom) { Rectangle().fill(GRASPColor.hairline).frame(height: 1) }
+            }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = store.databaseOpenError {
                 HStack(spacing: 10) {
@@ -298,18 +378,11 @@ struct ContentView: View {
         }
     }
 
-    /// The window's global actions, in the top bar: the deck-list and
-    /// sidebar toggles, search, and Add.
+    /// The sidebar and deck-list toggles, on the left of the top bar where
+    /// those panes slide out: the sidebar's first, then the deck list's,
+    /// in the order the panes sit.
     @ViewBuilder
-    private var topBarActions: some View {
-        if activeCourseId != nil {
-            TopBarButton(systemImage: "sidebar.squares.leading",
-                         help: showsDeckList ? "Hide deck list" : "Show deck list") {
-                withAnimation(Motion.snappy) {
-                    if isNarrow { narrowShowsDeckList.toggle() } else { isDeckListCollapsed.toggle() }
-                }
-            }
-        }
+    private var sidebarToggles: some View {
         TopBarButton(systemImage: "sidebar.left",
                      help: showsSidebar ? "Hide sidebar" : "Show sidebar") {
             withAnimation(Motion.snappy) {
@@ -323,13 +396,26 @@ struct ContentView: View {
             }
         }
         .keyboardShortcut("s", modifiers: [.command, .control])
+        if activeCourseId != nil {
+            TopBarButton(systemImage: "sidebar.squares.leading",
+                         help: showsDeckList ? "Hide deck list" : "Show deck list") {
+                withAnimation(Motion.snappy) {
+                    if isNarrow { narrowShowsDeckList.toggle() } else { isDeckListCollapsed.toggle() }
+                }
+            }
+        }
+    }
+
+    /// The window's global actions, on the right of the top bar: search and Add.
+    @ViewBuilder
+    private var topBarActions: some View {
         TopBarButton(systemImage: "magnifyingglass", help: "Search") { showingSearch = true }
             .keyboardShortcut("f", modifiers: [.command, .shift])
         Menu {
             Button("Add New Course…") { showingAddCourse = true }
             Button("Upload Document to Course…") { showingUploadPicker = true }
         } label: {
-            Image(systemName: "plus")
+            Image(systemName: "plus").accessibilityLabel("Add a course or upload a document")
                 .font(.graspUI(size: 14, weight: .medium))
                 .foregroundStyle(GRASPColor.textSecondary)
                 .frame(width: 32, height: 32)
@@ -370,6 +456,8 @@ struct ContentView: View {
     private func prepareTutorialScreen() {
         let tutorial = store.tutorial
         guard tutorial.isActive else {
+            tutorial.startedFromSample = false
+            tutorial.sampleDeckId = nil
             if let before = preTutorialScreen {
                 preTutorialScreen = nil
                 selectedCourseId = before.courseId
@@ -379,6 +467,12 @@ struct ContentView: View {
         }
         guard tutorial.current.needsDeckPage, !tutorial.ignoresDeckPage else { return }
         if let id = activeCourseId, store.hasDecks(inCourse: id) { return }
+        // Started from the sample: open its deck, and leave it open after.
+        if tutorial.startedFromSample, let sample = store.sampleCourse {
+            selectedCourseId = sample.id
+            if let deckId = tutorial.sampleDeckId { selectedDeckId = deckId }
+            return
+        }
         guard let course = store.firstCourseWithDeck() else { return }
         if preTutorialScreen == nil {
             preTutorialScreen = PreTutorialScreen(courseId: selectedCourseId, deckId: selectedDeckId)
@@ -473,13 +567,15 @@ struct ContentView: View {
         }
     }
 
-    private func chooseAndImport(for courseId: String) {
+    private func chooseAndImport(for courseId: String, intoDeck deckId: String? = nil) {
         let urls = ImportPanel.pickFilesOrFolders(
-            message: "Choose files or a folder to add to this course"
+            message: deckId == nil
+                ? "Choose files or a folder to add to this course"
+                : "Choose files or a folder to add to this deck"
         )
         guard !urls.isEmpty else { return }
         Task {
-            let summary = await store.importFiles(urls, intoCourse: courseId)
+            let summary = await store.importFiles(urls, intoCourse: courseId, intoDeck: deckId)
             showImportResult(ImportResultMessage(summary: summary))
         }
     }
