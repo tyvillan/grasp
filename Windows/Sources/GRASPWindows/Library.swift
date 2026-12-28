@@ -108,6 +108,8 @@ final class Library {
     /// (the calendar, Home's figures) read it so they redraw after an edit
     /// or a sync, the Mac's `AppStore.revision`.
     private(set) var revision = 0
+    /// The delete that can still be undone (see `UndoBar`).
+    var undoNotice: UndoNotice?
     private let supportDirectory: URL
 
     init(profile: Profile) throws {
@@ -263,10 +265,13 @@ final class Library {
     }
 
     /// Runs a write, then reloads and schedules a sync, as every change does.
-    func change(_ body: (Database) throws -> Void) {
-        write(body)
+    /// Returns whether it was saved.
+    @discardableResult
+    func change(_ body: (Database) throws -> Void) -> Bool {
+        let saved = write(body)
         reload()
         account?.noteLocalChange()
+        return saved
     }
 
     /// A write that fails says so in the sidebar and the log. It used to be
@@ -594,10 +599,6 @@ final class Library {
         change { try CardActions.setStatus(cardIds, to: status, db: $0) }
     }
 
-    func deleteCards(_ cardIds: [String]) {
-        change { try CardActions.delete(cardIds, db: $0) }
-    }
-
     func moveCards(_ cardIds: [String], toDeck deckId: String) {
         change { try CardActions.move(cardIds, toDeck: deckId, db: $0) }
     }
@@ -741,10 +742,6 @@ final class Library {
 
     func deckCardCount(_ deckId: String) -> Int {
         (try? database.queue.read { try LibraryActions.deckCardCount(deckId, db: $0) }) ?? 0
-    }
-
-    func deleteDeck(_ deckId: String, movingCardsTo target: String?) {
-        change { try LibraryActions.deleteDeck(deckId, migrateCardsTo: target, db: $0) }
     }
 
     /// Lets imports walk a folder again (the Mac's `includeFolder`).
