@@ -54,9 +54,21 @@ fi
 # The brand yellow as the app's accent colour (gold in light mode), so the
 # system's own selected states, such as the Settings tab strip, follow it.
 # Info.plist's NSAccentColorName names it.
-xcrun actool Resources/Assets.xcassets --compile "$APP_DIR/Contents/Resources" \
-  --platform macosx --minimum-deployment-target 14.0 --accent-color AccentColor \
-  --output-partial-info-plist /dev/null >/dev/null
+#
+# Full paths, because actool hands the work to a helper process that can
+# outlive the build that started it. One left over from an iPhone build
+# resolved "Resources/..." inside GRASPiOS/ and found nothing. actool reports
+# errors on stdout, so its output is kept and shown if no catalog comes out.
+ACTOOL_LOG="$(mktemp -t grasp-actool)"
+if ! xcrun actool "$PWD/Resources/Assets.xcassets" --compile "$PWD/$APP_DIR/Contents/Resources" \
+    --platform macosx --minimum-deployment-target 14.0 --accent-color AccentColor \
+    --output-partial-info-plist /dev/null >"$ACTOOL_LOG" 2>&1 \
+    || [ ! -f "$APP_DIR/Contents/Resources/Assets.car" ]; then
+  cat "$ACTOOL_LOG" >&2
+  echo "Couldn't compile Resources/Assets.xcassets" >&2
+  exit 1
+fi
+rm -f "$ACTOOL_LOG"
 
 # Desktop widgets. A widget has to be an app extension (.appex), which
 # SwiftPM can't produce, so it's built from the GRASPWidgetsMac target in the
