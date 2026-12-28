@@ -139,6 +139,7 @@ public enum LibraryActions {
     public static func deleteDeck(_ deckId: String, migrateCardsTo targetDeckId: String?, now: Date = Date(),
                                   db: Database) throws {
         guard var deck = try Deck.fetchOne(db, key: deckId) else { return }
+        var earlierDeletes: [String] = []
         if let targetDeckId, targetDeckId != deckId,
            let target = try Deck.fetchOne(db, key: targetDeckId), target.deletedAt == nil {
             // Insert-or-ignore then drop the source rows: a plain UPDATE
@@ -152,14 +153,28 @@ public enum LibraryActions {
                 FROM deckCard WHERE deckId = ?
                 """, arguments: [targetDeckId, base, deckId])
         } else {
-            // Only cards whose sole membership is this deck.
+            // Only cards whose sole membership is this deck. One the student
+            // had already deleted keeps its own date, or restoring the deck
+            // would bring it back too.
+            earlierDeletes = try String.fetchAll(db, sql: """
+                SELECT cardId FROM deckCard JOIN card ON card.id = deckCard.cardId
+                WHERE deckId = ? AND card.deletedAt IS NOT NULL
+                  AND cardId NOT IN (SELECT cardId FROM deckCard WHERE deckId != ?)
+                """, arguments: [deckId, deckId])
             try db.execute(sql: """
                 UPDATE card SET deletedAt = ?, updatedAt = ?
-                WHERE id IN (SELECT cardId FROM deckCard WHERE deckId = ?)
+                WHERE deletedAt IS NULL
+                  AND id IN (SELECT cardId FROM deckCard WHERE deckId = ?)
                   AND id NOT IN (SELECT cardId FROM deckCard WHERE deckId != ?)
                 """, arguments: [now, now, deckId, deckId])
         }
-        try db.execute(sql: "DELETE FROM deckCard WHERE deckId = ?", arguments: [deckId])
+        // Those cards stay in the deck: with no deck they could never be
+        // listed under "Recently deleted" again, even once it's restored.
+        let keep = Set(earlierDeletes)
+        for cardId in try String.fetchAll(db, sql: "SELECT cardId FROM deckCard WHERE deckId = ?", arguments: [deckId])
+        where !keep.contains(cardId) {
+            try db.execute(sql: "DELETE FROM deckCard WHERE deckId = ? AND cardId = ?", arguments: [deckId, cardId])
+        }
         // Decks are soft-deleted, so the calendar's ON DELETE SET NULL never
         // fires; an exam would keep pointing at a deck that's gone.
         try db.execute(sql: "UPDATE calendarEvent SET deckId = NULL WHERE deckId = ?", arguments: [deckId])
