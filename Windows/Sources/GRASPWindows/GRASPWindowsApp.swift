@@ -130,6 +130,7 @@ struct ContentView: View {
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(GRASPColor.canvas)
+                    .overlay(alignment: .bottom) { UndoBar(library: library) }
                     // The soft feedback ask, at the bottom right, never blocking.
                     .overlay(alignment: .bottomTrailing) {
                         if let ask = feedback.showingAsk {

@@ -5,7 +5,7 @@ import SwiftCrossUI
 /// The Library page, after the Mac's `LibraryView`: everything that acts on
 /// the whole collection rather than one course. A header with the course
 /// and card counts, the notes folder card (the page's one yellow button,
-/// Import folder), every course by time frame, two "hidden" tiles that open
+/// Import folder), every course by time frame, three "hidden" tiles that open
 /// their lists, and the library-wide checks. These used to sit in Settings.
 struct LibraryScreen: View {
     let library: Library
@@ -14,11 +14,12 @@ struct LibraryScreen: View {
     /// text. Read off the main thread when the page opens and after changes.
     @State var counts = CourseCounts()
     @State var showing: Panel?
+    @State var deleted: [DeletedEntry] = []
     @State var duplicateGroups: [CardAI.DuplicateGroup] = []
     /// Only right after a duplicate scan that found nothing.
     @State var foundNoDuplicates = false
 
-    enum Panel { case archived, excluded, duplicates, chooseCourses }
+    enum Panel { case archived, excluded, deleted, duplicates, chooseCourses }
 
     struct CourseCounts: Equatable {
         var all: [String: Int] = [:]
@@ -75,6 +76,18 @@ struct LibraryScreen: View {
                     rows: library.excludedFolders.map { path in
                         LibraryListSheet.Row(id: path, title: Self.folderName(path), detail: path, actionTitle: "Include again") {
                             library.includeFolder(path)
+                        }
+                    },
+                    close: { showing = nil })
+            case .deleted:
+                LibraryListSheet(
+                    title: "Recently deleted",
+                    message: "Decks and cards you deleted. Restoring a deck brings back the cards that went with it.",
+                    emptyTitle: "Nothing deleted",
+                    emptyDetail: "Decks and cards you delete appear here.",
+                    rows: deleted.map { entry in
+                        LibraryListSheet.Row(id: entry.id, title: entry.title, detail: entry.detail, actionTitle: "Restore") {
+                            library.restore(entry)
                         }
                     },
                     close: { showing = nil })
@@ -279,7 +292,7 @@ struct LibraryScreen: View {
     // MARK: - Hidden
 
     private func hiddenTiles(width: Double) -> some View {
-        let tileWidth = ((width - Self.gap) / 2).rounded(.down)
+        let tileWidth = ((width - 2 * Self.gap) / 3).rounded(.down)
         return HStack(alignment: .top, spacing: Int(Self.gap)) {
             HiddenTile(title: "Archived courses", count: library.archivedCourses.count,
                        detail: "Hidden from the sidebar and Home. Notes and cards are untouched.",
@@ -287,6 +300,9 @@ struct LibraryScreen: View {
             HiddenTile(title: "Excluded folders", count: library.excludedFolders.count,
                        detail: "Skipped on every import until you bring them back.",
                        width: tileWidth) { showing = .excluded }
+            HiddenTile(title: "Recently deleted", count: deleted.count,
+                       detail: "Decks and cards you deleted. Bring any of them back.",
+                       width: tileWidth) { showing = .deleted }
         }
     }
 
@@ -368,6 +384,9 @@ struct LibraryScreen: View {
         let fresh = CourseCounts(all: await CardAI.cardCountsByCourse(database: database),
                                  unchecked: await CardAI.cardCountsByCourse(unchecked: true, database: database))
         if fresh != counts { counts = fresh }
+        if let entries = try? await database.queue.read({ try Library.recentlyDeleted($0) }), entries != deleted {
+            deleted = entries
+        }
     }
 
     private static func folderName(_ path: String) -> String {
@@ -409,7 +428,7 @@ private struct CourseTile: View {
     }
 }
 
-/// One of the two "what's hidden" tiles: the count large, its name, a line
+/// One of the three "what's hidden" tiles: the count large, its name, a line
 /// of explanation and an arrow; the whole tile opens its list.
 private struct HiddenTile: View {
     let title: String
@@ -461,6 +480,13 @@ private struct LibraryListSheet: View {
     let emptyDetail: String
     let rows: [Row]
     let close: () -> Void
+    /// About how tall the rows draw: 57 pt, or 75 when the title wraps.
+    private var listHeight: Double {
+        rows.prefix(6).reduce(0) { $0 + ($1.title.count > 36 ? 75.0 : 57.0) }
+    }
+
+    /// Every row costs layout time, and a list of deleted cards can be long.
+    @State var shown = 30
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -486,13 +512,14 @@ private struct LibraryListSheet: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                        ForEach(Array(rows.prefix(shown).enumerated()), id: \.offset) { index, row in
                             if index > 0 { HairlineRule() }
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(row.title)
                                         .font(GRASPFont.rowTitle)
                                         .foregroundColor(GRASPColor.textPrimary)
+                                        .lineLimit(2)
                                     if let detail = row.detail {
                                         Text(detail)
                                             .font(GRASPFont.meta)
@@ -505,10 +532,14 @@ private struct LibraryListSheet: View {
                             }
                             .padding(.vertical, 10)
                         }
+                        if rows.count > shown {
+                            QuietLink(title: "Show more (\(rows.count - shown) left)") { shown += 30 }
+                                .padding(.vertical, 12)
+                        }
                     }
                     .padding(.horizontal, 16)
                 }
-                .frame(width: 452.0, height: min(300.0, Double(rows.count) * 50 + 8))
+                .frame(width: 452.0, height: min(300.0, listHeight))
                 .edged(fill: GRASPColor.surface, edge: GRASPColor.hairline, radius: GRASPRadius.inner)
             }
             HStack(spacing: 8) {

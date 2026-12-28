@@ -137,6 +137,7 @@ scripts\windows\grasp.cmd uia-probe   # diagnostic: which controls crash UI Auto
 |---|---|
 | `Launcher.swift` | The real `@main`: makes GUI launches safe (see gotchas), then runs `GRASPWindowsApp` |
 | `GRASPWindowsApp.swift` | The app; `ContentView` (sidebar of semesters/courses, then Home or a course), `CourseView` + `DeckColumn` (Mac-style deck column with All Cards), `DeckView` |
+| `Undo.swift` | Undo after deleting cards or a deck (`Library.postUndo`, `UndoBar` over the detail pane, 8 s) and the Library page's "Recently deleted" list. Written on the Mac (AppKit backend), so check it on WinUI |
 | `HomeView.swift`, `TodayPlan.swift` | Home in the Mac's layout: next-exam countdown hero, Today's plan (ported from the Mac's app-layer `TodayPlan`, ticks kept in `settings.json`), Today so far, later exams, Everything else, pick up where you left off. `Library.homeSnapshot()` caches the exam standings per revision |
 | `CalendarScreen.swift`, `EventEditor.swift` | The calendar (month / week / agenda, workload dots) and the event sheet (study plans, delete), over GRASPCore's `CalendarActions` |
 | `SettingsScreen.swift`, `AppSettings.swift` | Settings (profile, account, study goal, focus timer, calendar, local AI), and this profile's preferences in `Profiles\<id>\settings.json` (daily goal, week start, calendar view, notes folder, folder layout and time frame) |
