@@ -93,4 +93,97 @@ struct RecentlyDeletedTests {
             #expect(inTarget == 1)
         }
     }
+
+    @Test("undoing a deck delete doesn't bring back cards deleted before it")
+    func deckRestoreLeavesEarlierDeletesAlone() async throws {
+        let (db, courseId) = try await setup()
+        let deckId = try await deck(db, courseId, "Week 3")
+        let a = try await card(db, deckId, "A")
+        let b = try await card(db, deckId, "B")
+        let earlier = try await card(db, deckId, "Earlier")
+        let day1 = Date(timeIntervalSince1970: 1_000_000), day2 = day1.addingTimeInterval(86_400)
+        try await db.queue.write { conn in
+            try CardActions.delete([earlier], now: day1, db: conn)
+            try LibraryActions.deleteDeck(deckId, migrateCardsTo: nil, now: day2, db: conn)
+        }
+        try await db.queue.read { conn in
+            let listed = try LibraryActions.recentlyDeletedDecks(db: conn)
+            #expect(listed.first?.cardCount == 2)
+            // It keeps the date it was really deleted.
+            #expect(try Card.fetchOne(conn, key: earlier)?.deletedAt == day1)
+        }
+
+        let count = try await db.queue.write { try LibraryActions.restoreDeck(deckId, db: $0) }
+        #expect(count == 2)
+        let live = try await db.queue.read { Set(try CardActions.cards(inDecks: [deckId], db: $0).map(\.id)) }
+        #expect(live == [a, b])
+    }
+
+    @Test("a card deleted before its deck is listed again once the deck is back, and can be restored to it")
+    func earlierDeleteCanStillBeRestored() async throws {
+        let (db, courseId) = try await setup()
+        let deckId = try await deck(db, courseId, "Week 4")
+        let kept = try await card(db, deckId, "Kept")
+        let earlier = try await card(db, deckId, "Earlier")
+        try await db.queue.write { conn in
+            try CardActions.delete([earlier], now: Date(timeIntervalSince1970: 1_000_000), db: conn)
+            try LibraryActions.deleteDeck(deckId, migrateCardsTo: nil, db: conn)
+            try LibraryActions.restoreDeck(deckId, db: conn)
+        }
+        let listed = try await db.queue.read { try CardActions.recentlyDeleted(db: $0) }
+        #expect(listed.map(\.card.id) == [earlier])
+        #expect(listed.first?.deckName == "Week 4")
+
+        try await db.queue.write { _ = try CardActions.restore([earlier], db: $0) }
+        let live = try await db.queue.read { Set(try CardActions.cards(inDecks: [deckId], db: $0).map(\.id)) }
+        #expect(live == [kept, earlier])
+    }
+
+    @Test("deleting and restoring a deck twice still leaves the earlier delete alone")
+    func deckRestoredTwice() async throws {
+        let (db, courseId) = try await setup()
+        let deckId = try await deck(db, courseId, "Week 5")
+        let kept = try await card(db, deckId, "Kept")
+        let earlier = try await card(db, deckId, "Earlier")
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        try await db.queue.write { conn in
+            try CardActions.delete([earlier], now: start, db: conn)
+            for round in 1...2 {
+                try LibraryActions.deleteDeck(deckId, migrateCardsTo: nil, now: start.addingTimeInterval(Double(round) * 60), db: conn)
+                let count = try LibraryActions.restoreDeck(deckId, db: conn)
+                #expect(count == 1)
+            }
+        }
+        try await db.queue.read { conn in
+            let live = try CardActions.cards(inDecks: [deckId], db: conn)
+            #expect(live.map(\.id) == [kept])
+            let listed = try CardActions.recentlyDeleted(db: conn)
+            #expect(listed.map(\.card.id) == [earlier])
+        }
+    }
+
+    @Test("a card also in another deck leaves the deleted one, deleted or not")
+    func sharedCards() async throws {
+        let (db, courseId) = try await setup()
+        let going = try await deck(db, courseId, "Going")
+        let staying = try await deck(db, courseId, "Staying")
+        let live = try await card(db, going, "Live")
+        let earlier = try await card(db, going, "Earlier")
+        try await db.queue.write { conn in
+            for id in [live, earlier] { try DeckCard(deckId: staying, cardId: id).insert(conn) }
+            try CardActions.delete([earlier], now: Date(timeIntervalSince1970: 1_000_000), db: conn)
+            try LibraryActions.deleteDeck(going, migrateCardsTo: nil, db: conn)
+        }
+        try await db.queue.read { conn in
+            #expect(try Card.fetchOne(conn, key: live)?.deletedAt == nil)
+            let left = try String.fetchAll(conn, sql: "SELECT cardId FROM deckCard WHERE deckId = ?", arguments: [going])
+            #expect(left.isEmpty)
+            let listed = try CardActions.recentlyDeleted(db: conn)
+            #expect(listed.first?.deckName == "Staying")
+        }
+        // The deck it's still in goes too: now it goes with that one.
+        try await db.queue.write { try LibraryActions.deleteDeck(staying, migrateCardsTo: nil, db: $0) }
+        let count = try await db.queue.write { try LibraryActions.restoreDeck(staying, db: $0) }
+        #expect(count == 1)
+    }
 }
